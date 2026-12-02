@@ -18,3 +18,7 @@ A separate read-only Copilot review of the runtime and bundler completed. It con
 The earlier runtime already attempted process-tree termination on timeout; this candidate extends cleanup to unsuccessful capture paths and verifies the behavior with a real disposable descendant. The collector findings in collector-review.md are open or partially mitigated. Do not merge as a stable release while these engineering gates remain open.
 
 Local qualification: 13/13 live modes, 16/16 fault/containment checks, 5/5 extended contracts and 11/11 schema/build checks (45 total). All live report envelopes passed schema validation; existing storage limitations remain explicitly partial. Raw evidence and delegated review output stay outside Git. Comprehensive diagnose took about 19.4 s in this run; schema validation adds overhead, and measurements are not controlled benchmarks. Hosted CI has not run. No production activation.
+
+## Follow-up in dev.3
+
+RUN-01 is addressed for tested process-lifecycle paths by creation-time job assignment and kill-on-close; see job-containment.md for scope, independent review and acceptance evidence. The earlier parent/descendant limitation describes dev.2. RUN-02 remains open. No collector or production upgrade has occurred.

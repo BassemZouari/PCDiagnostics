@@ -13,7 +13,7 @@ param(
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
-$version='0.3.0-dev.2'
+$version='0.3.0-dev.3'
 $root='C:\Program Files\PCDiagnostics'
 $script:CliEntryPath=$PSCommandPath
 # BEGIN MODULES
@@ -22,6 +22,7 @@ $script:CliEntryPath=$PSCommandPath
 . (Join-Path $PSScriptRoot 'providers/gpu.ps1')
 . (Join-Path $PSScriptRoot 'providers/processes.ps1')
 . (Join-Path $PSScriptRoot 'providers/nvme.ps1')
+. (Join-Path $PSScriptRoot 'job-process.ps1')
 . (Join-Path $PSScriptRoot 'runtime.ps1')
 # END MODULES
 if($Worker){
@@ -76,5 +77,5 @@ if($sections.Contains('limits') -and $sections.limits.data.assessment -eq 'windo
 if($sections.Contains('smart') -and $sections.smart.data){foreach($disk in $sections.smart.data.disks){if($disk.health -and ($disk.health.criticalWarning -ne 0 -or $disk.health.mediaErrors -ne '0')){$findings.Add([pscustomobject]@{code='nvme_health_warning';severity='warning';message='NVMe critical warning or lifetime unrecovered media errors reported; inspect SMART section.'})};if($disk.errorLog.coverage -eq 'empty_despite_lifetime_errors'){$findings.Add([pscustomobject]@{code='nvme_error_log_unresolved';severity='info';message='Nonzero lifetime NVMe error-log count but no populated entries in bounded response; cause unresolved.'})}}}
 $states=@($sections.Values|ForEach-Object state)
 $exitCode=if(@($states|Where-Object {$_ -in 'ok','partial','stale'}).Count -eq 0){1}elseif(@($states|Where-Object {$_ -ne 'ok'}).Count){2}else{0}
-[pscustomobject]@{schemaVersion=1;version=$version;mode=$Mode;startedAt=$started.ToString('o');completedAt=[DateTimeOffset]::UtcNow.ToString('o');state=if($exitCode -eq 0){'ok'}elseif($exitCode -eq 2){'partial'}else{'error'};readOnly=$true;sections=$sections;findings=$findings.ToArray();limitations=@('Measurements are not simultaneous. Windows performance-limit counters are not direct Intel thermal/power throttling status. Snapshot values alone cannot establish cause.','Provider timeouts or permission failures are reported per section; no elevation or corrective action attempted.')}|ConvertTo-Json -Depth 18 -Compress
+[pscustomobject]@{schemaVersion=1;version=$version;mode=$Mode;startedAt=$started.ToString('o');completedAt=[DateTimeOffset]::UtcNow.ToString('o');state=if($exitCode -eq 0){'ok'}elseif($exitCode -eq 2){'partial'}else{'error'};readOnly=$true;sections=$sections;findings=$findings.ToArray();limitations=@('Measurements are not simultaneous. Windows performance-limit counters are not direct Intel thermal/power throttling status. Snapshot values alone cannot establish cause.','Provider timeouts or permission failures are reported per section; no elevation or corrective action attempted.')}|ConvertTo-Json -Depth 18 -Compress -EscapeHandling EscapeNonAscii
 exit $exitCode

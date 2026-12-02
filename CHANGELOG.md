@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-dev.3 — native job containment candidate
+- Launch workers using creation-time Windows Job Object association and explicit inherited handle lists.
+- Verify job member cleanup, including root exit, parent death, nested jobs and sibling isolation.
+- Preserve non-ASCII JSON data across console encodings.
+- No changes to the privileged collector or live installation.
+
 ## 0.3.0-dev.2 — runtime hardening candidate
 - Bound stdout and stderr capture incrementally, with worker deadlines and owned process-tree cleanup.
 - Validate ten provider-specific response contracts from a shared source/bundle schema.

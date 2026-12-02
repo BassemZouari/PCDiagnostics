@@ -5,7 +5,7 @@ $src=Join-Path $root 'src/cli'
 $entry=[IO.File]::ReadAllText((Join-Path $src 'pcdiag.ps1'))
 $pattern='(?ms)^# BEGIN MODULES\r?\n.*?^# END MODULES'
 if(([regex]::Matches($entry,$pattern)).Count -ne 1){throw 'Module loader marker changed'}
-$files=@('providers/hardware.ps1','providers/windows.ps1','providers/gpu.ps1','providers/processes.ps1','providers/nvme.ps1','runtime.ps1')
+$files=@('providers/hardware.ps1','providers/windows.ps1','providers/gpu.ps1','providers/processes.ps1','providers/nvme.ps1','job-process.ps1','runtime.ps1')
 $modules=($files|ForEach-Object {
     [IO.File]::ReadAllText((Join-Path $src $_)).Replace(([string][char]13+[char]10),[string][char]10).TrimEnd()
 }) -join ([string][char]10+[char]10)

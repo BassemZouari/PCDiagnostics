@@ -29,6 +29,12 @@ if($Worker){
             'exact_stdout' {[Console]::Out.Write($valid.PadRight(8192));exit 0}
             'exact_stderr' {[Console]::Error.Write('x'*8192);$valid;exit 0}
             'unicode' {'{"ok":true,"data":{"source":"Prüfung","timestamp":"2026-01-01T00:00:00Z","fresh":true,"storageFresh":true,"quality":"cpu_available","ageSeconds":0,"availableSensors":1,"count":1,"sensors":[{"hardware":"Synthetic","hardwareType":"Cpu","id":"/fixture/0","name":"CPU Package","type":"Temperature","value":42,"status":"reported"}]}}';exit 0}
+            'root_exit' {
+                $child=Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 30' -PassThru -WindowStyle Hidden -RedirectStandardOutput ($env:PCDIAG_FIXTURE_IDENTITIES+'.stdout') -RedirectStandardError ($env:PCDIAG_FIXTURE_IDENTITIES+'.stderr')
+                $self=Get-Process -Id $PID
+                @(@{pid=$PID;ticks=$self.StartTime.ToUniversalTime().Ticks},@{pid=$child.Id;ticks=$child.StartTime.ToUniversalTime().Ticks})|ConvertTo-Json -Compress|Set-Content -LiteralPath $env:PCDIAG_FIXTURE_IDENTITIES
+                [Console]::Out.Write($valid);[Console]::Out.Flush();[Environment]::Exit(0)
+            }
             'tree_timeout' {
                 $child=Start-Process -FilePath (Join-Path $PSHOME 'pwsh.exe') -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Seconds 30' -PassThru -WindowStyle Hidden
                 $self=Get-Process -Id $PID
@@ -62,12 +68,14 @@ $cases=@(
     @{name='exact_stdout';mode='sensors';state='ok';exit=0},
     @{name='exact_stderr';mode='sensors';state='ok';exit=0},
     @{name='unicode';mode='sensors';state='ok';exit=0},
-    @{name='tree_timeout';mode='status';state='timeout';exit=2}
+    @{name='tree_timeout';mode='status';state='timeout';exit=2},
+    @{name='root_exit';mode='status';state='error';exit=2;error='Provider exited with active job members'}
 )
 $identityPath=Join-Path $base 'owned-processes.json'
 $env:PCDIAG_FIXTURE_IDENTITIES=$identityPath
 try{
     $results=@(foreach($c in $cases){
+        if(Test-Path $identityPath){Remove-Item -LiteralPath $identityPath}
         $env:PCDIAG_FIXTURE_CASE=$c.name
         $clock=[Diagnostics.Stopwatch]::StartNew()
         $raw=& $fixture $c.mode
@@ -79,7 +87,7 @@ try{
         if($c.error){$ok=$ok -and $j.sections.hardware.error -ceq $c.error}
         if($c.name -in 'timeout','stdout_overflow','stderr_overflow','tree_timeout'){$ok=$ok -and $clock.Elapsed.TotalSeconds -lt 12}
         if($c.name -eq 'unicode'){$ok=$ok -and $j.sections.hardware.data.source -ceq 'Prüfung'}
-        if($c.name -eq 'tree_timeout'){
+        if($c.name -in 'tree_timeout','root_exit'){
             $identities=@(Get-Content -LiteralPath $identityPath -Raw|ConvertFrom-Json)
             if($identities.Count -ne 2){throw 'Expected two owned process identities'}
             $stillRunning=@(foreach($identity in $identities){

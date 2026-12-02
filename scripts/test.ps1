@@ -7,6 +7,7 @@ $cases=[ordered]@{
     'test-contract.ps1'='unified-cli-contract-tests'
     'test-extended-contract.ps1'='unified-cli-extended-tests'
     'test-schema-build.ps1'='schema-build-results.json'
+    'test-job-lifecycle.ps1'='job-lifecycle-tests'
 }
 if($LiveOriginalHardware){$cases['test-live.ps1']='unified-cli-live-tests'}
 foreach($case in $cases.Keys){

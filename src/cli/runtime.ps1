@@ -32,7 +32,12 @@ function Read-ProviderOutput($p,$timer,[int]$limit,[int]$stdoutLimit,[int]$stder
     $stderrChars=0
     $outTask=$p.StandardOutput.ReadAsync($outBuffer,0,$outBuffer.Length)
     $errTask=$p.StandardError.ReadAsync($errBuffer,0,$errBuffer.Length)
+    $rootExitAt=$null
     while($null -ne $outTask -or $null -ne $errTask -or -not $p.HasExited){
+        if($p.HasExited){
+            if($null -eq $rootExitAt){$rootExitAt=$timer.ElapsedMilliseconds}
+            if($timer.ElapsedMilliseconds-$rootExitAt -ge 150 -and $p.ActiveProcesses -gt 0){return [pscustomobject]@{state='error';error='Provider exited with active job members'}}
+        }
         if($timer.ElapsedMilliseconds -ge ($limit*1000)){
             return [pscustomobject]@{state='timeout';error="Provider exceeded ${limit}s"}
         }
@@ -63,20 +68,13 @@ function Read-ProviderOutput($p,$timer,[int]$limit,[int]$stdoutLimit,[int]$stder
 }
 function RunProvider([string]$name){
     $timer=[Diagnostics.Stopwatch]::StartNew()
-    $p=[Diagnostics.Process]::new()
-    $launched=$false
+    $p=$null
     $result=$null
     try{
-        $psi=[Diagnostics.ProcessStartInfo]::new()
-        $psi.FileName=Join-Path $PSHOME 'pwsh.exe'
-        $psi.UseShellExecute=$false;$psi.CreateNoWindow=$true
-        $psi.RedirectStandardOutput=$true;$psi.RedirectStandardError=$true
-        $psi.StandardOutputEncoding=[Text.Encoding]::UTF8;$psi.StandardErrorEncoding=[Text.Encoding]::UTF8
-        foreach($arg in @('-NoProfile','-NonInteractive','-File',$script:CliEntryPath,'-Mode',$Mode,'-Worker',$name,'-Top',"$Top",'-Hours',"$Hours",'-Minutes',"$Minutes",'-MaxSamples',"$MaxSamples",'-SampleSeconds',"$SampleSeconds")){[void]$psi.ArgumentList.Add($arg)}
-        if($HardwareType){[void]$psi.ArgumentList.Add('-HardwareType');[void]$psi.ArgumentList.Add($HardwareType)}
-        $p.StartInfo=$psi
-        if(-not $p.Start()){throw 'Provider launch failed'}
-        $launched=$true
+        Initialize-JobProcess
+        $argsList=@('-NoProfile','-NonInteractive','-File',$script:CliEntryPath,'-Mode',$Mode,'-Worker',$name,'-Top',"$Top",'-Hours',"$Hours",'-Minutes',"$Minutes",'-MaxSamples',"$MaxSamples",'-SampleSeconds',"$SampleSeconds")
+        if($HardwareType){$argsList+=@('-HardwareType',$HardwareType)}
+        $p=[PcDiag.JobProcess]::Start((Join-Path $PSHOME 'pwsh.exe'),[string[]]$argsList)
         $limit=if($name -eq 'history'){45}elseif($name -eq 'processes'){25}else{20}
         $stdoutLimit=20000000
         $stderrLimit=65536
@@ -98,18 +96,14 @@ function RunProvider([string]$name){
         if($message.Length -gt 1024){$message=$message.Substring(0,1024)}
         $result=[pscustomobject]@{state='error';error=$message}
     }finally{
-        # Kill only our worker's process tree on unsuccessful completion.
-        if($launched){
+        if($null -ne $p){
             try{
-                if(-not $p.HasExited){
-                    $p.Kill($true)
-                    if(-not $p.WaitForExit(3000)){throw 'Worker did not terminate'}
-                }
-            }catch{
-                $result=[pscustomobject]@{state='error';error='Provider cleanup could not be confirmed'}
-            }
+                $active=$p.ActiveProcesses
+                if(-not $p.StopAndVerify(3000)){throw 'Job still has active processes'}
+                if($active -gt 0 -and $capture.state -eq 'ok'){$result=[pscustomobject]@{state='error';error='Provider exited with active job members'}}
+            }catch{$result=[pscustomobject]@{state='error';error='Provider job cleanup could not be confirmed'}}
+            finally{$p.Dispose()}
         }
-        $p.Dispose()
     }
     $result|Add-Member -NotePropertyName elapsedMs -NotePropertyValue $timer.ElapsedMilliseconds
     $result
