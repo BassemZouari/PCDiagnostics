@@ -46,7 +46,7 @@ function Get-VerifiedRelease {
                 }finally{$input.Dispose()}
             }
             $manifest=[Text.UTF8Encoding]::new($false,$true).GetString($data['manifest.json'])|ConvertFrom-Json -AsHashtable
-            if($manifest.schemaVersion -ne 1 -or $manifest.packageVersion -cne '0.3.0-rc.1' -or $manifest.sourceRevision -cnotmatch '^[0-9a-f]{40}$' -or $manifest.sdkVersion -cne '10.0.404' -or $manifest.upstreamArchiveSha256 -cne '29739C4959B01B348FDDAD87664066634BCFD4F46E9BF41E4E916C318BCFDB99'){throw 'Invalid manifest identity'}
+            if($manifest.schemaVersion -ne 1 -or $manifest.packageVersion -cnotin '0.3.0-rc.1','0.3.0-rc.2' -or $manifest.sourceRevision -cnotmatch '^[0-9a-f]{40}$' -or $manifest.sdkVersion -cne '10.0.404' -or $manifest.upstreamArchiveSha256 -cne '29739C4959B01B348FDDAD87664066634BCFD4F46E9BF41E4E916C318BCFDB99'){throw 'Invalid manifest identity'}
             if($manifest.files.Count -ne $script:ReleaseFiles.Count){throw 'Unexpected manifest file count'}
             $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
             foreach($f in $manifest.files){

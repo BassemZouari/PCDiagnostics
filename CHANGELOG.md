@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-rc.2 - protected offline lifecycle candidate
+- Add qualification-only immutable deployment store with generation-guarded activation, rollback and logical uninstall.
+- Verify installed bytes, ACLs and archive digests before state transitions.
+- Preserve legacy installation and retain inactive packages. No scheduled task integration.
+
 ## 0.3.0-rc.1 - private qualification candidate
 - Build a deterministic local package from exact committed source and pinned dependencies.
 - Verify external archive digest, strict allowlist and per-file manifest integrity.
