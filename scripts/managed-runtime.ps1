@@ -32,15 +32,18 @@ function Get-ManagedProcesses([string]$Exe) {
 function Read-ManagedJson([string]$Path) {
     $s=[IO.File]::Open($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
     try{
-        if($s.Length -gt 2MB){throw 'Managed telemetry file too large'}
-        $r=[IO.StreamReader]::new($s)
-        try{$r.ReadToEnd()|ConvertFrom-Json -DateKind String}finally{$r.Dispose()}
+        $length=$s.Length
+        if($length -lt 1 -or $length -gt 2MB){throw 'Managed telemetry file size outside limit'}
+        $bytes=[byte[]]::new([int]$length);$s.ReadExactly($bytes)
+        if($s.ReadByte() -ne -1){throw 'Managed telemetry grew during read'}
+        [Text.UTF8Encoding]::new($false,$true).GetString($bytes)|ConvertFrom-Json -DateKind String
     }finally{$s.Dispose()}
 }
 function Wait-ManagedSample([string]$Root,[string]$Digest,[datetimeoffset]$NotBefore,[int]$PreviousPid=0,[long]$MinSequence=1) {
     $exe=Get-ManagedCollectorPath $Root $Digest
     $name=Get-QualificationTaskName $Root
     $clock=[Diagnostics.Stopwatch]::StartNew()
+    $lastError=$null
     do{
         try{
             $procs=@(Get-ManagedProcesses $exe)
@@ -51,14 +54,14 @@ function Wait-ManagedSample([string]$Root,[string]$Digest,[datetimeoffset]$NotBe
             try{$failure=Read-ManagedJson $failurePath}catch{if($_.Exception.GetBaseException() -isnot [IO.FileNotFoundException]){throw}}
             $stamp=[DateTimeOffset]$latest.timestamp
             $age=([DateTimeOffset]::UtcNow-$stamp).TotalSeconds
-            if($procs.Count -eq 1 -and $procs[0].SessionId -eq 0 -and $procs[0].ProcessId -eq $latest.processId -and $latest.processId -ne $PreviousPid -and $status.processId -eq $latest.processId -and $latest.deploymentDigest -ceq $Digest -and $status.deploymentDigest -ceq $Digest -and $latest.sequence -eq $status.sequence -and $latest.sequence -ge $MinSequence -and $latest.timestamp -eq $status.timestamp -and $status.state -eq 'running' -and $stamp -ge $NotBefore -and $age -ge -2 -and $age -le 25 -and ($null -eq $failure -or ($failure.state -eq 'error' -and [DateTimeOffset]$failure.timestamp -lt $stamp)) -and $latest.collectorVersion -eq '0.2.0-dev.3' -and $latest.quality -eq 'cpu_available' -and @($latest.sensors|Where-Object {$_.hardwareType -eq 'Cpu' -and $_.name -eq 'CPU Package' -and $_.status -eq 'reported' -and $_.type -eq 'Temperature'}).Count -ge 1 -and (Get-ScheduledTask -TaskName $name -TaskPath '\').State -eq 'Running'){
+            if($procs.Count -eq 1 -and $procs[0].SessionId -eq 0 -and $procs[0].ProcessId -eq $latest.processId -and $latest.processId -ne $PreviousPid -and $status.processId -eq $latest.processId -and $latest.deploymentDigest -ceq $Digest -and $status.deploymentDigest -ceq $Digest -and $latest.sequence -eq $status.sequence -and $latest.sequence -ge $MinSequence -and $latest.timestamp -eq $status.timestamp -and $status.state -eq 'running' -and $stamp -ge $NotBefore -and $age -ge -2 -and $age -le 25 -and ($null -eq $failure -or ($failure.state -eq 'error' -and [DateTimeOffset]$failure.timestamp -lt $stamp)) -and $latest.collectorVersion -eq '0.2.0-dev.3' -and $latest.quality -eq 'cpu_available' -and @($latest.sensors|Where-Object {$_.hardwareType -eq 'Cpu' -and $_.name -eq 'CPU Package' -and $_.status -eq 'reported' -and $_.type -eq 'Temperature' -and $null -ne $_.value -and $_.value -is [ValueType] -and [double]::IsFinite([double]$_.value)}).Count -ge 1 -and (Get-ScheduledTask -TaskName $name -TaskPath '\').State -eq 'Running'){
                 $owner=Invoke-CimMethod -InputObject $procs[0] -MethodName GetOwnerSid
                 if($owner.ReturnValue -eq 0 -and $owner.Sid -eq 'S-1-5-18'){return $latest}
             }
-        }catch{}
+        }catch{$lastError=$_.Exception.GetBaseException().GetType().Name}
         Start-Sleep -Milliseconds 500
     }while($clock.Elapsed.TotalSeconds -lt 35)
-    throw 'Managed collector did not produce identity-qualified CPU telemetry within deadline'
+    throw ('Managed collector did not produce identity-qualified CPU telemetry within deadline; last read error: '+$lastError)
 }
 function Stop-QualificationTask([string]$Root,[string]$Digest,[string]$ReaderSid) {
     $null=Assert-QualificationTask $Root $Digest $ReaderSid
@@ -117,16 +120,38 @@ function Invoke-ManagedQualification([string]$Root,[string]$ReaderSid,[long]$Exp
             Record 'sequence_advances_same_worker' ($second.processId -eq $first.processId)
             Stop-QualificationTask $Root $digest $ReaderSid
             Record 'stop_confirmed' $true
-            $history=Join-Path $data ('history/'+([DateTime]::UtcNow.ToString('yyyyMMdd'))+'.jsonl')
-            $before=[IO.File]::ReadAllBytes($history)
+            $historyDir=Join-Path $data 'history'
+            $before=@{}
+            foreach($file in Get-ChildItem -LiteralPath $historyDir -File -Filter '*.jsonl'){
+                Assert-ProtectedObject $file.FullName $ReaderSid
+                if($file.Length -gt 24MB){throw 'History exceeds daily limit'}
+                $before[$file.Name]=[IO.File]::ReadAllBytes($file.FullName)
+            }
+            $beforeBytes=0L;foreach($prior in $before.Values){$beforeBytes+=$prior.Length}
+            if(-not $before.Count -or $beforeBytes -eq 0){throw 'Expected committed history before restart'}
             $started=[DateTimeOffset]::UtcNow
             Start-ScheduledTask -TaskName $name -TaskPath '\'
             $next=Wait-ManagedSample $Root $digest $started $first.processId
             Record 'restart_fresh_worker_same_payload' ($next.processId -ne $first.processId)
             Stop-QualificationTask $Root $digest $ReaderSid
             Record 'restart_stop_confirmed' $true
-            $after=[IO.File]::ReadAllBytes($history)
-            Record 'history_preserved_across_restart' ($after.Length -gt $before.Length -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$after[0..($before.Length-1)])) -ceq [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($before)))
+            $afterBytes=0L;$preserved=$true;$seen=@{}
+            foreach($file in Get-ChildItem -LiteralPath $historyDir -File -Filter '*.jsonl'){
+                Assert-ProtectedObject $file.FullName $ReaderSid
+                if($file.Length -gt 24MB){throw 'History exceeds daily limit'}
+                $afterBytes+=$file.Length;$seen[$file.Name]=$true
+                if($before.ContainsKey($file.Name)){
+                    $prior=$before[$file.Name]
+                    if($file.Length -lt $prior.Length){$preserved=$false;continue}
+                    if($prior.Length -gt 0){
+                        $stream=[IO.File]::OpenRead($file.FullName)
+                        try{$prefix=[byte[]]::new($prior.Length);$stream.ReadExactly($prefix)}finally{$stream.Dispose()}
+                        if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($prefix)) -cne [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($prior))){$preserved=$false}
+                    }
+                }
+            }
+            foreach($file in $before.Keys){if(-not $seen.ContainsKey($file)){$preserved=$false}}
+            Record 'history_preserved_across_restart' ($preserved -and $afterBytes -gt $beforeBytes)
             $null=Assert-InstalledPayload $Root $ReaderSid $digest
             Record 'immutable_payload_unchanged' $true
             foreach($item in Get-ChildItem -LiteralPath $data -Recurse -Force){Assert-ProtectedObject $item.FullName $ReaderSid}
