@@ -19,13 +19,15 @@ function Assert-ProtectedObject([string]$Path,[string]$ReaderSid,[bool]$RootObje
     if(-not $item.PSIsContainer -and $item.LinkType -eq 'HardLink'){throw 'Hard-linked file rejected'}
     $a=Get-Acl -LiteralPath $Path
     if($a.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin 'S-1-5-32-544','S-1-5-18'){throw 'Unexpected object owner'}
-    if($RootObject -and -not $a.AreAccessRulesProtected){throw 'Root ACL not protected'}
+    if($a.AreAccessRulesProtected -ne $RootObject){throw 'Unexpected ACL protection state'}
     $rules=@($a.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
     if($rules.Count -ne 3){throw 'Unexpected ACL rule count'}
+    $inheritance=if($item.PSIsContainer){[Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit}else{[Security.AccessControl.InheritanceFlags]::None}
     foreach($sid in 'S-1-5-32-544','S-1-5-18',$ReaderSid){
         $r=@($rules|Where-Object {$_.IdentityReference.Value -eq $sid})
         $rights=if($sid -eq $ReaderSid){[Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [Security.AccessControl.FileSystemRights]::Synchronize}else{[Security.AccessControl.FileSystemRights]::FullControl}
         if($r.Count -ne 1 -or $r[0].AccessControlType -ne 'Allow' -or $r[0].FileSystemRights -ne $rights){throw 'Unexpected ACL rights'}
+        if($r[0].InheritanceFlags -ne $inheritance -or $r[0].PropagationFlags -ne 'None' -or $r[0].IsInherited -eq $RootObject){throw 'Unexpected ACL inheritance scope'}
     }
 }
 function New-DeploymentRoot([string]$Root,[string]$ReaderSid) {
@@ -39,7 +41,7 @@ function New-DeploymentRoot([string]$Root,[string]$ReaderSid) {
     $acl=[Security.AccessControl.DirectorySecurity]::new()
     $acl.SetAccessRuleProtection($true,$false);$acl.SetOwner($admin);$acl.SetGroup($admin)
     foreach($id in $admin,$system,$reader){
-        $rights=if($id -eq $reader){[Security.AccessControl.FileSystemRights]::ReadAndExecute}else{[Security.AccessControl.FileSystemRights]::FullControl}
+        $rights=if($id -eq $reader){[Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [Security.AccessControl.FileSystemRights]::Synchronize}else{[Security.AccessControl.FileSystemRights]::FullControl}
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($id,$rights,'ContainerInherit,ObjectInherit','None','Allow'))
     }
     [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($Root),$acl)
@@ -64,6 +66,7 @@ function Read-DeploymentState([string]$Root,[string]$ReaderSid) {
     $s=[IO.File]::ReadAllText($path)|ConvertFrom-Json -AsHashtable
     if($s.Count -ne 4 -or $s.schemaVersion -ne 1 -or ($s.generation -isnot [int] -and $s.generation -isnot [long]) -or $s.generation -lt 0 -or -not $s.Contains('active') -or -not $s.Contains('previous')){throw 'Invalid deployment state'}
     foreach($id in $s.active,$s.previous){if($null -ne $id){Assert-Digest $id}}
+    if($s.generation -eq 0 -and ($null -ne $s.active -or $null -ne $s.previous)){throw 'Invalid initial generation'}
     if($null -eq $s.active -and $null -ne $s.previous){throw 'Inactive state cannot have a rollback target'}
     if($null -ne $s.active -and $s.active -ceq $s.previous){throw 'Invalid duplicate generation'}
     $s
@@ -130,6 +133,7 @@ function Invoke-DeploymentTransaction {
     try{
         $old=Read-DeploymentState $Root $ReaderSid
         if($old.generation -ne $ExpectedGeneration){throw 'Deployment generation conflict'}
+        if($old.generation -eq [long]::MaxValue){throw 'Deployment generation exhausted'}
         foreach($id in $old.active,$old.previous){if($null -ne $id){$null=Assert-InstalledPayload $Root $ReaderSid $id}}
         $active=$old.active;$previous=$old.previous
         switch($Action){

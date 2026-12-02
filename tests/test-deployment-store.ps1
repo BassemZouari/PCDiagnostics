@@ -73,4 +73,21 @@ $s=Tx Install 5 $Archive2 $Digest2
 Check 'reinstall_retained_generation' (Matches $s 6 $Digest2 $null)
 $s=Tx Uninstall 6
 Check 'final_fixture_inactive' (Matches $s 7 $null $null)
+# Boundary fixture: temporarily replace only this store's own inactive state.
+$statePath=Join-Path $Root 'state.json'
+$originalState=[IO.File]::ReadAllBytes($statePath)
+try{
+    $exhausted=[ordered]@{schemaVersion=1;generation=[long]::MaxValue;active=$null;previous=$null}|ConvertTo-Json -Compress
+    [IO.File]::WriteAllText($statePath,$exhausted)
+    Reject 'exhausted_generation_rejected' {Tx Install ([long]::MaxValue) $Archive2 $Digest2} 'Deployment generation exhausted'
+    Check 'exhausted_state_unchanged' (([IO.File]::ReadAllText($statePath)) -ceq $exhausted)
+}finally{[IO.File]::WriteAllBytes($statePath,$originalState)}
+# Protecting a child DACL with copied ACEs must fail the exact inherited policy.
+$probe=Join-Path $Root 'acl-probe'
+[IO.Directory]::CreateDirectory($probe)|Out-Null
+try{
+    $acl=Get-Acl -LiteralPath $probe;$acl.SetAccessRuleProtection($true,$true);Set-Acl -LiteralPath $probe -AclObject $acl
+    Reject 'unexpected_child_acl_protection_rejected' {Assert-ProtectedObject $probe $ReaderSid} 'Unexpected ACL protection state'
+}finally{[IO.Directory]::Delete($probe)}
+Check 'final_state_preserved_after_boundary_checks' (Matches (State) 7 $null $null)
 $results.ToArray()|ConvertTo-Json -Depth 4 -Compress
