@@ -1,0 +1,146 @@
+# Isolated demand-start qualification only. No production task routing.
+# Requires release-contract.ps1 and deployment-store.ps1.
+function Get-QualificationTaskName([string]$Root) {
+    $rootPath=Assert-DeploymentRootName $Root
+    'PCDiagnostics-Qualification-'+[IO.Path]::GetFileName($rootPath).Substring('PCDiagnostics-Deployment-Qualification-'.Length)
+}
+function Get-ManagedCollectorPath([string]$Root,[string]$Digest) {
+    Assert-Digest $Digest
+    Join-Path (Assert-DeploymentRootName $Root) ('payloads/'+$Digest+'/collector/PCDiagnostics.Collector.exe')
+}
+function Assert-QualificationTask([string]$Root,[string]$Digest,[string]$ReaderSid) {
+    $name=Get-QualificationTaskName $Root
+    $exe=Get-ManagedCollectorPath $Root $Digest
+    $t=Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction Stop
+    if(@($t.Actions).Count -ne 1 -or $t.Actions.Execute -cne $exe -or $t.Actions.Arguments -cne '--managed' -or $t.Actions.WorkingDirectory -cne (Split-Path $exe) -or $t.Principal.UserId -notin 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM' -or $t.Principal.LogonType.ToString() -ne 'ServiceAccount' -or @($t.Triggers|Where-Object {$_}).Count -ne 0 -or $t.Settings.ExecutionTimeLimit -ne 'PT2M' -or $t.Settings.MultipleInstances.ToString() -ne 'IgnoreNew'){throw 'Unexpected qualification task configuration'}
+    $svc=New-Object -ComObject 'Schedule.Service'
+    $svc.Connect()
+    $registered=$svc.GetFolder('\').GetTask($name)
+    $d=[Security.AccessControl.RawSecurityDescriptor]::new($registered.GetSecurityDescriptor(7))
+    if($d.Owner.Value -ne 'S-1-5-32-544' -or $d.DiscretionaryAcl.Count -ne 3){throw 'Unexpected task owner or ACL'}
+    foreach($sid in 'S-1-5-32-544','S-1-5-18',$ReaderSid){
+        $ace=@($d.DiscretionaryAcl|Where-Object {$_.SecurityIdentifier.Value -eq $sid})
+        $mask=if($sid -eq $ReaderSid){1179785}else{2032127}
+        if($ace.Count -ne 1 -or $ace[0].AceType.ToString() -ne 'AccessAllowed' -or $ace[0].AccessMask -ne $mask){throw 'Unexpected task rights'}
+    }
+    $t
+}
+function Get-ManagedProcesses([string]$Exe) {
+    # Query only the fixed collector image; never kill by image name or PID guess.
+    @(Get-CimInstance Win32_Process -Filter "Name='PCDiagnostics.Collector.exe'" | Where-Object {$_.ExecutablePath -and $_.ExecutablePath -ieq $Exe})
+}
+function Read-ManagedJson([string]$Path) {
+    $s=[IO.File]::Open($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try{
+        if($s.Length -gt 2MB){throw 'Managed telemetry file too large'}
+        $r=[IO.StreamReader]::new($s)
+        try{$r.ReadToEnd()|ConvertFrom-Json -DateKind String}finally{$r.Dispose()}
+    }finally{$s.Dispose()}
+}
+function Wait-ManagedSample([string]$Root,[string]$Digest,[datetimeoffset]$NotBefore,[int]$PreviousPid=0,[long]$MinSequence=1) {
+    $exe=Get-ManagedCollectorPath $Root $Digest
+    $name=Get-QualificationTaskName $Root
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        try{
+            $procs=@(Get-ManagedProcesses $exe)
+            $latest=Read-ManagedJson (Join-Path $Root 'data/latest.json')
+            $status=Read-ManagedJson (Join-Path $Root 'data/status.json')
+            $failurePath=Join-Path $Root 'data/failure.json'
+            $failure=$null
+            try{$failure=Read-ManagedJson $failurePath}catch{if($_.Exception.GetBaseException() -isnot [IO.FileNotFoundException]){throw}}
+            $stamp=[DateTimeOffset]$latest.timestamp
+            $age=([DateTimeOffset]::UtcNow-$stamp).TotalSeconds
+            if($procs.Count -eq 1 -and $procs[0].SessionId -eq 0 -and $procs[0].ProcessId -eq $latest.processId -and $latest.processId -ne $PreviousPid -and $status.processId -eq $latest.processId -and $latest.deploymentDigest -ceq $Digest -and $status.deploymentDigest -ceq $Digest -and $latest.sequence -eq $status.sequence -and $latest.sequence -ge $MinSequence -and $latest.timestamp -eq $status.timestamp -and $status.state -eq 'running' -and $stamp -ge $NotBefore -and $age -ge -2 -and $age -le 25 -and ($null -eq $failure -or ($failure.state -eq 'error' -and [DateTimeOffset]$failure.timestamp -lt $stamp)) -and $latest.collectorVersion -eq '0.2.0-dev.3' -and $latest.quality -eq 'cpu_available' -and @($latest.sensors|Where-Object {$_.hardwareType -eq 'Cpu' -and $_.name -eq 'CPU Package' -and $_.status -eq 'reported' -and $_.type -eq 'Temperature'}).Count -ge 1 -and (Get-ScheduledTask -TaskName $name -TaskPath '\').State -eq 'Running'){
+                $owner=Invoke-CimMethod -InputObject $procs[0] -MethodName GetOwnerSid
+                if($owner.ReturnValue -eq 0 -and $owner.Sid -eq 'S-1-5-18'){return $latest}
+            }
+        }catch{}
+        Start-Sleep -Milliseconds 500
+    }while($clock.Elapsed.TotalSeconds -lt 35)
+    throw 'Managed collector did not produce identity-qualified CPU telemetry within deadline'
+}
+function Stop-QualificationTask([string]$Root,[string]$Digest,[string]$ReaderSid) {
+    $null=Assert-QualificationTask $Root $Digest $ReaderSid
+    $name=Get-QualificationTaskName $Root
+    $exe=Get-ManagedCollectorPath $Root $Digest
+    if((Get-ScheduledTask -TaskName $name -TaskPath '\').State -eq 'Running'){Stop-ScheduledTask -TaskName $name -TaskPath '\'}
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        if((Get-ScheduledTask -TaskName $name -TaskPath '\').State -ne 'Running' -and @(Get-ManagedProcesses $exe).Count -eq 0){return}
+        Start-Sleep -Milliseconds 250
+    }while($clock.Elapsed.TotalSeconds -lt 10)
+    throw 'Managed collector stop not confirmed; task retained for reconciliation'
+}
+function Invoke-ManagedQualification([string]$Root,[string]$ReaderSid,[long]$ExpectedGeneration) {
+    Assert-DeploymentAdministrator
+    $Root=Assert-DeploymentRootName $Root
+    Assert-ProtectedObject $Root $ReaderSid $true
+    Assert-ProtectedObject (Join-Path $Root 'payloads') $ReaderSid
+    $lock=Join-Path $Root 'deployment.lock'
+    Assert-ProtectedObject $lock $ReaderSid
+    $lease=[IO.File]::Open($lock,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    try{
+        $state=Read-DeploymentState $Root $ReaderSid
+        if($state.generation -ne $ExpectedGeneration -or -not $state.active){throw 'Active deployment generation mismatch'}
+        $digest=$state.active
+        $m=Assert-InstalledPayload $Root $ReaderSid $digest
+        if($m.packageVersion -ne '0.3.0-rc.3'){throw 'Managed qualification requires RC3'}
+        $exe=Get-ManagedCollectorPath $Root $digest
+        $name=Get-QualificationTaskName $Root
+        if(Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue){throw 'Existing qualification task; reconcile'}
+        if(@(Get-ManagedProcesses $exe).Count){throw 'Existing managed collector; reconcile'}
+        $data=Join-Path $Root 'data'
+        if(-not (Test-Path -LiteralPath $data)){[IO.Directory]::CreateDirectory($data)|Out-Null}
+        Assert-ProtectedObject $data $ReaderSid
+        foreach($item in Get-ChildItem -LiteralPath $data -Force -Recurse){Assert-ProtectedObject $item.FullName $ReaderSid}
+        $action=New-ScheduledTaskAction -Execute $exe -Argument '--managed' -WorkingDirectory (Split-Path $exe)
+        $principal=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+        $registered=$false;$secured=$false
+        $checks=[Collections.Generic.List[object]]::new()
+        function Record([string]$test,[bool]$pass){$checks.Add([pscustomobject]@{test=$test;pass=$pass});if(-not $pass){throw ('Managed qualification failed: '+$test)}}
+        try{
+            Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Principal $principal -Settings $settings -Description 'Disposable PCDiagnostics demand-only qualification'|Out-Null
+            $registered=$true
+            $svc=New-Object -ComObject 'Schedule.Service';$svc.Connect()
+            $task=$svc.GetFolder('\').GetTask($name)
+            $task.SetSecurityDescriptor("O:BAG:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;$ReaderSid)",0x10)
+            $null=Assert-QualificationTask $Root $digest $ReaderSid
+            $secured=$true
+            Record 'fixed_demand_task_and_acl' $true
+            $started=[DateTimeOffset]::UtcNow
+            Start-ScheduledTask -TaskName $name -TaskPath '\'
+            $first=Wait-ManagedSample $Root $digest $started
+            Record 'system_start_exact_payload_and_cpu' $true
+            $second=Wait-ManagedSample $Root $digest $started 0 ($first.sequence+1)
+            Record 'sequence_advances_same_worker' ($second.processId -eq $first.processId)
+            Stop-QualificationTask $Root $digest $ReaderSid
+            Record 'stop_confirmed' $true
+            $history=Join-Path $data ('history/'+([DateTime]::UtcNow.ToString('yyyyMMdd'))+'.jsonl')
+            $before=[IO.File]::ReadAllBytes($history)
+            $started=[DateTimeOffset]::UtcNow
+            Start-ScheduledTask -TaskName $name -TaskPath '\'
+            $next=Wait-ManagedSample $Root $digest $started $first.processId
+            Record 'restart_fresh_worker_same_payload' ($next.processId -ne $first.processId)
+            Stop-QualificationTask $Root $digest $ReaderSid
+            Record 'restart_stop_confirmed' $true
+            $after=[IO.File]::ReadAllBytes($history)
+            Record 'history_preserved_across_restart' ($after.Length -gt $before.Length -and [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$after[0..($before.Length-1)])) -ceq [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($before)))
+            $null=Assert-InstalledPayload $Root $ReaderSid $digest
+            Record 'immutable_payload_unchanged' $true
+            foreach($item in Get-ChildItem -LiteralPath $data -Recurse -Force){Assert-ProtectedObject $item.FullName $ReaderSid}
+            Record 'telemetry_acl_and_owner' $true
+        }finally{
+            if($registered){
+                # Before first start, failed ACL setup is safe to unregister; after start, require confirmed stop.
+                if($secured){Stop-QualificationTask $Root $digest $ReaderSid}
+                elseif(@(Get-ManagedProcesses $exe).Count){throw 'Unsecured task process exists; reconcile'}
+                Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false
+            }
+        }
+        Record 'qualification_task_removed' (-not (Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue))
+        Record 'managed_state_unchanged' ((Read-DeploymentState $Root $ReaderSid).generation -eq $ExpectedGeneration)
+        $checks.ToArray()
+    }finally{$lease.Dispose()}
+}

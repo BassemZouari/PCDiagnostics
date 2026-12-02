@@ -11,19 +11,26 @@ internal static class Program
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private static readonly UTF8Encoding Utf8 = new(false);
     private sealed record Reading(string Hardware, string HardwareType, string Id, string Name, string Type, float? Value, string Status);
-    private static readonly string Root = Path.Combine(AppContext.BaseDirectory, "data");
-    private static readonly string History = Path.Combine(Root, "history");
+    private static string Root = Path.Combine(AppContext.BaseDirectory, "data");
+    private static string? DeploymentDigest;
+    private static string History => Path.Combine(Root, "history");
 
     private static int Main(string[] args)
     {
-        if (args.Length > 1 || (args.Length == 1 && args[0] != "--once")) return 2;
+        if (args.Length > 1 || (args.Length == 1 && args[0] != "--once" && args[0] != "--managed")) return 2;
         try
         {
             TelemetryPaths.DirectoryChain(AppContext.BaseDirectory, false);
+            if (args.Length == 1 && args[0] == "--managed")
+            {
+                var location = ManagedLocation.Resolve(AppContext.BaseDirectory, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
+                Root = location.Data;
+                DeploymentDigest = location.Digest;
+            }
             TelemetryPaths.DirectoryChain(Root, true);
             TelemetryPaths.DirectoryChain(History, true);
             using var lease = TelemetryPaths.OpenWrite(Path.Combine(Root, "collector.lock"), exclusive: true);
-            return Run(args.Length == 1);
+            return Run(args.Length == 1 && args[0] == "--once");
         }
         catch (Exception) { return 1; } // Never publish into an unverified tree or without lease ownership.
     }
@@ -71,7 +78,7 @@ internal static class Program
                     var quality = cpuThermal && cpuPower && safety.FailureCount == 0 ? "cpu_available" : "partial";
                     var snapshot = new
                     {
-                        schemaVersion = 1, collectorVersion = "0.2.0-dev.2", timestamp = now,
+                        schemaVersion = 1, collectorVersion = "0.2.0-dev.3", deploymentDigest = DeploymentDigest, timestamp = now,
                         processId = process.Id, startedAt = process.StartTime.ToUniversalTime(),
                         sequence = ++sequence, intervalSeconds = IntervalSeconds, quality, storageUpdatedAt,
                         sampleDurationMilliseconds = cycle.Elapsed.TotalMilliseconds,
@@ -82,11 +89,11 @@ internal static class Program
                     };
                     var selected = readings.Where(KeepHistory).Select(r => new { r.Id, r.Value, r.Status }).ToArray();
                     stage = "history";
-                    var historyResult = AppendHistory(now, new { timestamp = now, sequence, processId = process.Id, quality, metrics = selected });
+                    var historyResult = AppendHistory(now, new { timestamp = now, sequence, processId = process.Id, deploymentDigest = DeploymentDigest, quality, metrics = selected });
                     stage = "snapshot";
                     AtomicJson("latest.json", snapshot);
                     stage = "status";
-                    AtomicJson("status.json", new { timestamp = now, state = "running", quality, sequence, processId = process.Id,
+                    AtomicJson("status.json", new { timestamp = now, state = "running", quality, sequence, processId = process.Id, deploymentDigest = DeploymentDigest,
                         deviceFailureCount = safety.FailureCount, historyWritten = historyResult.Written,
                         historyTailDiscardedBytes = historyResult.DiscardedTailBytes });
                     failures = 0;
@@ -120,7 +127,7 @@ internal static class Program
 
     private static void ReportFailure(Process process, long sequence, string stage, Exception error, int consecutiveFailures)
     {
-        var record = new { timestamp = DateTimeOffset.UtcNow, state = "error", processId = process.Id, sequence,
+        var record = new { timestamp = DateTimeOffset.UtcNow, state = "error", processId = process.Id, sequence, deploymentDigest = DeploymentDigest,
             stage, errorType = error.GetType().Name, consecutiveFailures };
         var result = FailurePublication.Publish(
             () => AtomicJson("failure.json", record),

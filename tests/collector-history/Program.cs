@@ -109,6 +109,18 @@ Test("file_stream_roundtrip", () =>
     finally { File.Delete(file); }
 });
 SafetyTests.Run(Test, Require);
+Test("managed_location_shared_data", () => {
+    string basePath = Path.GetFullPath(@"C:\Program Files");
+    string root = Path.Combine(basePath, "PCDiagnostics-Deployment-Qualification-0123456789ab");
+    string digest = new string('A', 64);
+    var a = ManagedLocation.Resolve(Path.Combine(root, "payloads", digest, "collector"), basePath);
+    var b = ManagedLocation.Resolve(Path.Combine(root, "payloads", new string('B', 64), "collector"), basePath);
+    Require(a.Data == Path.Combine(root, "data") && a.Data == b.Data && a.Digest == digest && a.Digest != b.Digest);
+});
+Test("managed_location_rejects_legacy", () => Fails<IOException>(() => ManagedLocation.Resolve(@"C:\Program Files\PCDiagnostics", @"C:\Program Files")));
+Test("managed_location_rejects_wrong_ancestor", () => Fails<IOException>(() => ManagedLocation.Resolve(Path.Combine(@"C:\Temp\PCDiagnostics-Deployment-Qualification-0123456789ab\payloads",new string('A',64),"collector"), @"C:\Program Files")));
+Test("managed_location_rejects_bad_digest", () => Fails<IOException>(() => ManagedLocation.Resolve(@"C:\Program Files\PCDiagnostics-Deployment-Qualification-0123456789ab\payloads\bad\collector", @"C:\Program Files")));
+Test("managed_location_rejects_nested_payload", () => Fails<IOException>(() => ManagedLocation.Resolve(Path.Combine(@"C:\Program Files\PCDiagnostics-Deployment-Qualification-0123456789ab\nested\payloads",new string('A',64),"collector"), @"C:\Program Files")));
 string json = JsonSerializer.Serialize(results);
 Console.WriteLine(json);
 using var doc = JsonDocument.Parse(json);

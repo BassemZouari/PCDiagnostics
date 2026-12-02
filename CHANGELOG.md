@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-rc.3 - isolated managed runtime candidate
+- Derive stable qualification telemetry location from a constrained protected payload path.
+- Include deployment digest in managed telemetry; qualify fixed demand-only SYSTEM startup, stop and restart.
+- No live task handoff or production routing.
+
 ## 0.3.0-rc.2 - protected offline lifecycle candidate
 - Add qualification-only immutable deployment store with generation-guarded activation, rollback and logical uninstall.
 - Verify installed bytes, ACLs and archive digests before state transitions.

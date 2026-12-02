@@ -2,11 +2,11 @@
 
 Read-only, AI-accessible Windows workstation diagnostics. A fixed-function privileged .NET collector exposes hardware readings to ordinary-user PowerShell clients. Native Windows and NVIDIA providers add operating-system, process, storage and network diagnostics.
 
-**Private development candidate v0.3.0-rc.2. Not a public release or general-purpose installer.** Existing machine deployment is separate from this source tree. No supported new-machine installer yet.
+**Private development candidate v0.3.0-rc.3. Not a public release or general-purpose installer.** Existing machine deployment is separate from this source tree. No supported new-machine installer yet.
 
 ## Structure
 - src/collector: .NET 10 fixed-function collector and protected lower-level reader (collector v0.2.0-dev.2).
-- src/cli: modular unified PowerShell 7 CLI (v0.3.0-rc.2), with a deterministic standalone bundle.
+- src/cli: modular unified PowerShell 7 CLI (v0.3.0-rc.3), with a deterministic standalone bundle.
 - schemas: versioned diagnostic-envelope, collector-snapshot and ten provider JSON contracts.
 - tests: synthetic CLI contract and schema/build tests; opt-in live qualification for the original hardware profile.
 - scripts: pinned dependency acquisition, build and test commands.
@@ -45,3 +45,5 @@ Collector safety and failure-isolation changes: docs/collector-hardening.md. Aft
 For local-only release candidate packaging and verification, see docs/release-candidate.md. Do not publish or install the package before the remaining release gates pass.
 
 Offline protected deployment lifecycle: docs/deployment-lifecycle.md. Qualification roots only; no live collector task or physical uninstall.
+
+Managed runtime qualification: docs/managed-runtime.md. Dedicated demand-only task; not a production launcher.
