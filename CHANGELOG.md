@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-dev.5 - collector hardening candidate
+- Validate directory ancestry and opened leaf identity, reject reparse points and hardlinks before writes.
+- Isolate hardware-device exceptions, retain bounded evidence and invalidate failed storage freshness.
+- Publish independent failure marker; both readers validate snapshot/status identity and failure freshness.
+- Qualify ordinary-user isolated collector, path and publication failures. No production deployment.
+
 ## 0.3.0-dev.4 - report deadlines and history journal candidate
 - Contain the complete report engine, including parsing, validation and serialization, under an overall deadline.
 - Reject incomplete report frames and preserve primary timeout classification during cleanup errors.

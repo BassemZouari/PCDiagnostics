@@ -12,5 +12,5 @@ try{
     New-Item -ItemType Directory -Force (Join-Path $root 'artifacts')|Out-Null
     $raw|Set-Content (Join-Path $root 'artifacts/history-journal-results.json') -Encoding utf8
     $raw
-    if($code -ne 0){throw 'Collector history tests failed'}
+    if($code -ne 0){throw 'Collector history and safety tests failed'}
 }finally{Pop-Location}

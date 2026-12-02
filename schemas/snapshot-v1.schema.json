@@ -138,6 +138,29 @@
           }
         ]
       }
+    },
+    "deviceFailureCount": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "deviceFailures": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "required": [
+          "category",
+          "errorType"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "errorType": {
+            "type": "string"
+          }
+        }
+      }
     }
   }
 }

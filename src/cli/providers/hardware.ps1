@@ -11,10 +11,17 @@ function ProviderHardware {
         $latest=ReadJson (Join-Path $root 'data\latest.json')
         $status=ReadJson (Join-Path $root 'data\status.json')
     }
+    $failure=$null
+    try{$failure=ReadJson (Join-Path $root 'data\failure.json')}catch{if($_.Exception.GetBaseException() -isnot [IO.FileNotFoundException]){throw}}
+    $failureBlocks=$false
+    if($null -ne $failure){
+        if($failure.state -ne 'error' -or -not $failure.timestamp){throw 'Invalid collector failure marker'}
+        $failureBlocks=([DateTimeOffset]$failure.timestamp -ge [DateTimeOffset]$latest.timestamp)
+    }
     $now=[DateTimeOffset]::UtcNow
     $age=($now-[DateTimeOffset]$latest.timestamp).TotalSeconds
     $storageAge=if($latest.storageUpdatedAt){($now-[DateTimeOffset]$latest.storageUpdatedAt).TotalSeconds}else{$null}
-    $fresh=$age -ge -2 -and $age -le 35 -and $status.state -eq 'running' -and $latest.sequence -eq $status.sequence -and $latest.timestamp -eq $status.timestamp
+    $fresh=$age -ge -2 -and $age -le 35 -and $status.state -eq 'running' -and -not $failureBlocks -and (-not $status.processId -or $status.processId -eq $latest.processId) -and $latest.sequence -eq $status.sequence -and $latest.timestamp -eq $status.timestamp
     $storageFresh=$fresh -and $null -ne $storageAge -and $storageAge -ge -2 -and $storageAge -le 95
     $rows=@($latest.sensors)
     if($HardwareType){$rows=@($rows|Where-Object hardwareType -eq $HardwareType)}
@@ -29,6 +36,7 @@ function ProviderHardware {
         quality=$latest.quality;collectorState=$status.state;sequence=$latest.sequence;collectorPid=$latest.processId
         storageFresh=$storageFresh;storageUpdatedAt=$latest.storageUpdatedAt;storageAgeSeconds=$storageAge
         historyWritten=$status.historyWritten;collectorWorkingSetMiB=$latest.workingSetMiB
+        deviceFailureCount=$latest.deviceFailureCount;deviceFailures=@($latest.deviceFailures | Where-Object { $null -ne $_ });failureMarker=$failure;failureMarkerBlocksFreshness=$failureBlocks
         availableSensors=@($rows|Where-Object status -eq 'reported').Count;count=$rows.Count;sensors=$rows
         explicitThrottleFlags='direct Intel hardware flags not qualified; see throttling mode for OS limits';fanSpeed='not qualified'
     }

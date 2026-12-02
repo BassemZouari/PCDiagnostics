@@ -108,6 +108,7 @@ Test("file_stream_roundtrip", () =>
     }
     finally { File.Delete(file); }
 });
+SafetyTests.Run(Test, Require);
 string json = JsonSerializer.Serialize(results);
 Console.WriteLine(json);
 using var doc = JsonDocument.Parse(json);

@@ -10,5 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/collector/HistoryJournal.cs" Link="HistoryJournal.cs" />
+    <Compile Include="../../src/collector/TelemetryPaths.cs" Link="TelemetryPaths.cs" />
+    <Compile Include="../../src/collector/CollectionSafety.cs" Link="CollectionSafety.cs" />
   </ItemGroup>
 </Project>

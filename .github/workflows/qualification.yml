@@ -23,6 +23,6 @@ jobs:
         shell: pwsh
         run: ./scripts/test.ps1
 
-      - name: Collector history contracts
+      - name: Collector history and safety contracts
         shell: pwsh
         run: ./scripts/test-collector.ps1

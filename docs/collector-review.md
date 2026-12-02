@@ -16,3 +16,7 @@ This review is not an exhaustive security assessment or approval of arbitrary pr
 ## Follow-up in dev.4
 
 COL-02 is addressed in the development candidate by HistoryJournal (complete-record boundary, partial-tail truncation, append/flush rollback and explicit rollback-failure reporting). See deadline-and-history.md. This is not a production deployment or a guarantee against filesystem failure. COL-01, COL-03 and COL-04 remain open or partly mitigated.
+
+## Follow-up in dev.5
+
+COL-01 has defense-in-depth directory-chain and opened-file identity protection, verified with isolated junctions and hardlinks; ownership/ACL installer qualification remains open. COL-03 is addressed for tested hardware-device exceptions, not native hangs or whole-computer initialization failures. COL-04 now independently publishes a failure marker and validates freshness in both readers; if both writes fail, prior fresh pairs expire normally. See collector-hardening.md for scope, independent review and tests. No production upgrade.

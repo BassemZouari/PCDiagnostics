@@ -17,75 +17,138 @@ internal static class Program
     private static int Main(string[] args)
     {
         if (args.Length > 1 || (args.Length == 1 && args[0] != "--once")) return 2;
-        bool once = args.Length == 1;
         try
         {
-            Directory.CreateDirectory(Root);
-            Directory.CreateDirectory(History);
-            RejectReparse(Root);
-            RejectReparse(History);
-            using var lease = new FileStream(Path.Combine(Root, "collector.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            using var process = Process.GetCurrentProcess();
-            var computer = new Computer
-            {
-                IsCpuEnabled = true, IsGpuEnabled = true, IsMemoryEnabled = true,
-                IsStorageEnabled = true, IsBatteryEnabled = true,
-                IsNetworkEnabled = false, IsMotherboardEnabled = false,
-                IsControllerEnabled = false, IsPsuEnabled = false, IsPowerMonitorEnabled = false
-            };
-            long sequence = 0;
-            int failures = 0;
-            DateTimeOffset? storageUpdatedAt = null;
-            try
-            {
-                computer.Open();
-                if (once) { foreach (var hardware in computer.Hardware) Collect(hardware, new List<Reading>(), true); Thread.Sleep(1000); }
-                do
-                {
-                    var cycle = Stopwatch.StartNew();
-                    try
-                    {
-                        var readings = new List<Reading>();
-                        bool updateStorage = sequence % 6 == 0 || !storageUpdatedAt.HasValue;
-                        foreach (var hardware in computer.Hardware) Collect(hardware, readings, hardware.HardwareType.ToString() != "Storage" || updateStorage);
-                        if (updateStorage) storageUpdatedAt = DateTimeOffset.UtcNow;
-                        var now = DateTimeOffset.UtcNow;
-                        bool cpuThermal = readings.Any(r => r.HardwareType == "Cpu" && r.Name == "CPU Package" && r.Type == "Temperature" && r.Status == "reported");
-                        bool cpuPower = readings.Any(r => r.HardwareType == "Cpu" && r.Name == "CPU Package" && r.Type == "Power" && r.Status == "reported");
-                        process.Refresh();
-                        var quality = cpuThermal && cpuPower ? "cpu_available" : "partial";
-                        var snapshot = new
-                        {
-                            schemaVersion = 1, collectorVersion = "0.2.0-dev.1", timestamp = now,
-                            processId = process.Id, startedAt = process.StartTime.ToUniversalTime(),
-                            sequence = ++sequence, intervalSeconds = IntervalSeconds, quality, storageUpdatedAt,
-                            sampleDurationMilliseconds = cycle.Elapsed.TotalMilliseconds,
-                            workingSetMiB = process.WorkingSet64 / 1048576.0,
-                            totalCpuMilliseconds = process.TotalProcessorTime.TotalMilliseconds,
-                            sensors = readings
-                        };
-                        var selected = readings.Where(KeepHistory).Select(r => new { r.Id, r.Value, r.Status }).ToArray();
-                        var historyResult = AppendHistory(now, new { timestamp = now, sequence, processId = process.Id, quality, metrics = selected });
-                        AtomicJson("latest.json", snapshot);
-                        AtomicJson("status.json", new { timestamp = now, state = "running", quality, sequence, historyWritten = historyResult.Written, historyTailDiscardedBytes = historyResult.DiscardedTailBytes });
-                        failures = 0;
-                    }
-                    catch (Exception ex)
-                    {
-                        failures++;
-                        try { AtomicJson("status.json", new { timestamp = DateTimeOffset.UtcNow, state = "error", errorType = ex.GetType().Name, consecutiveFailures = failures }); } catch (Exception) { /* Freshness expires even if status cannot be written. */ }
-                        if (once || failures >= 3) return 1;
-                    }
-                    if (once) return 0;
-                    Thread.Sleep(Math.Max(100, IntervalSeconds * 1000 - (int)Math.Min(int.MaxValue, cycle.ElapsedMilliseconds)));
-                } while (true);
-            }
-            finally { computer.Close(); }
+            TelemetryPaths.DirectoryChain(AppContext.BaseDirectory, false);
+            TelemetryPaths.DirectoryChain(Root, true);
+            TelemetryPaths.DirectoryChain(History, true);
+            using var lease = TelemetryPaths.OpenWrite(Path.Combine(Root, "collector.lock"), exclusive: true);
+            return Run(args.Length == 1);
         }
-        catch (Exception) { return 1; }
+        catch (Exception) { return 1; } // Never publish into an unverified tree or without lease ownership.
     }
 
-    private static void Collect(IHardware hardware, List<Reading> rows, bool update)
+    private static int Run(bool once)
+    {
+        using var process = Process.GetCurrentProcess();
+        var computer = new Computer
+        {
+            IsCpuEnabled = true, IsGpuEnabled = true, IsMemoryEnabled = true,
+            IsStorageEnabled = true, IsBatteryEnabled = true,
+            IsNetworkEnabled = false, IsMotherboardEnabled = false,
+            IsControllerEnabled = false, IsPsuEnabled = false, IsPowerMonitorEnabled = false
+        };
+        long sequence = 0;
+        int failures = 0;
+        DateTimeOffset? storageUpdatedAt = null;
+        string stage = "open";
+        try
+        {
+            computer.Open();
+            if (once)
+            {
+                Sample(computer, true, new List<Reading>(), new CollectionSafety());
+                Thread.Sleep(1000);
+            }
+            do
+            {
+                var cycle = Stopwatch.StartNew();
+                try
+                {
+                    stage = "collection";
+                    var readings = new List<Reading>();
+                    var safety = new CollectionSafety();
+                    bool updateStorage = sequence % 6 == 0 || !storageUpdatedAt.HasValue;
+                    bool storageOk = Sample(computer, updateStorage, readings, safety);
+                    if (!storageOk) storageUpdatedAt = null;
+                    else if (updateStorage) storageUpdatedAt = DateTimeOffset.UtcNow;
+                    if (readings.Count == 0 && safety.FailureCount > 0)
+                        throw new IOException("No successful device readings.");
+                    var now = DateTimeOffset.UtcNow;
+                    bool cpuThermal = readings.Any(r => r.HardwareType == "Cpu" && r.Name == "CPU Package" && r.Type == "Temperature" && r.Status == "reported");
+                    bool cpuPower = readings.Any(r => r.HardwareType == "Cpu" && r.Name == "CPU Package" && r.Type == "Power" && r.Status == "reported");
+                    process.Refresh();
+                    var quality = cpuThermal && cpuPower && safety.FailureCount == 0 ? "cpu_available" : "partial";
+                    var snapshot = new
+                    {
+                        schemaVersion = 1, collectorVersion = "0.2.0-dev.2", timestamp = now,
+                        processId = process.Id, startedAt = process.StartTime.ToUniversalTime(),
+                        sequence = ++sequence, intervalSeconds = IntervalSeconds, quality, storageUpdatedAt,
+                        sampleDurationMilliseconds = cycle.Elapsed.TotalMilliseconds,
+                        workingSetMiB = process.WorkingSet64 / 1048576.0,
+                        totalCpuMilliseconds = process.TotalProcessorTime.TotalMilliseconds,
+                        deviceFailureCount = safety.FailureCount, deviceFailures = safety.Failures,
+                        sensors = readings
+                    };
+                    var selected = readings.Where(KeepHistory).Select(r => new { r.Id, r.Value, r.Status }).ToArray();
+                    stage = "history";
+                    var historyResult = AppendHistory(now, new { timestamp = now, sequence, processId = process.Id, quality, metrics = selected });
+                    stage = "snapshot";
+                    AtomicJson("latest.json", snapshot);
+                    stage = "status";
+                    AtomicJson("status.json", new { timestamp = now, state = "running", quality, sequence, processId = process.Id,
+                        deviceFailureCount = safety.FailureCount, historyWritten = historyResult.Written,
+                        historyTailDiscardedBytes = historyResult.DiscardedTailBytes });
+                    failures = 0;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    failures++;
+                    ReportFailure(process, sequence, stage, ex, failures);
+                    if (once || failures >= 3) return 1;
+                }
+                if (once) return 0;
+                Thread.Sleep(Math.Max(100, IntervalSeconds * 1000 - (int)Math.Min(int.MaxValue, cycle.ElapsedMilliseconds)));
+            } while (true);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ReportFailure(process, sequence, stage, ex, failures + 1);
+            return 1;
+        }
+        finally
+        {
+            try { computer.Close(); }
+            catch (Exception ex)
+            {
+                ReportFailure(process, sequence, "close", ex, failures + 1);
+                // A failed close must not be reported as a successful process exit.
+                throw;
+            }
+        }
+    }
+
+    private static void ReportFailure(Process process, long sequence, string stage, Exception error, int consecutiveFailures)
+    {
+        var record = new { timestamp = DateTimeOffset.UtcNow, state = "error", processId = process.Id, sequence,
+            stage, errorType = error.GetType().Name, consecutiveFailures };
+        var result = FailurePublication.Publish(
+            () => AtomicJson("failure.json", record),
+            () => AtomicJson("status.json", record));
+        // No stack trace or arbitrary exception message. A GUI-subsystem host may not capture stderr.
+        try { Console.Error.WriteLine($"Collector {stage}: {error.GetType().Name}; marker={result.MarkerWritten}; status={result.StatusWritten}"); }
+        catch { }
+    }
+
+    private static bool Sample(Computer computer, bool updateStorage, List<Reading> rows, CollectionSafety safety)
+    {
+        bool storageSeen = false, storageOk = true;
+        foreach (var hardware in computer.Hardware)
+        {
+            string category;
+            try { category = hardware.HardwareType.ToString(); }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            { safety.Record("unknown", ex); storageOk = false; continue; }
+            bool storage = category == "Storage";
+            storageSeen |= storage;
+            bool ok = safety.Collect(hardware, rows,
+                h => h.HardwareType.ToString(), h => Read(h, !storage || updateStorage), h => h.SubHardware);
+            if (storage && !ok) storageOk = false;
+        }
+        return storageSeen && storageOk;
+    }
+
+    private static IEnumerable<Reading> Read(IHardware hardware, bool update)
     {
         if (update) hardware.Update();
         foreach (var sensor in hardware.Sensors)
@@ -96,9 +159,8 @@ internal static class Program
             if (!value.HasValue || !float.IsFinite(value.Value)) { value = null; status = "unavailable"; }
             else if (category == "Cpu" && type == "Power" && value == 0) status = "suspect_zero";
             else status = "reported";
-            rows.Add(new(hardware.Name, category, sensor.Identifier.ToString(), sensor.Name, type, value, status));
+            yield return new(hardware.Name, category, sensor.Identifier.ToString(), sensor.Name, type, value, status);
         }
-        foreach (var sub in hardware.SubHardware) Collect(sub, rows, update);
     }
 
     private static bool KeepHistory(Reading r) =>
@@ -110,6 +172,7 @@ internal static class Program
 
     private static HistoryAppendResult AppendHistory(DateTimeOffset now, object sample)
     {
+        TelemetryPaths.DirectoryChain(History, false);
         string day = now.UtcDateTime.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var cutoff = now.UtcDateTime.Date.AddDays(-6);
         foreach (var path in Directory.EnumerateFiles(History, "*.jsonl", SearchOption.TopDirectoryOnly))
@@ -118,36 +181,18 @@ internal static class Program
             if (DateTime.TryParseExact(key, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
                 date.Date < cutoff)
             {
-                RejectReparse(path);
+                TelemetryPaths.CheckExistingFile(path);
                 File.Delete(path);
             }
         }
-        // Bound future-dated files too without erasing them after a clock rollback.
         string file = Path.Combine(History, day + ".jsonl");
+        TelemetryPaths.CheckExistingFile(file);
         if (!File.Exists(file) && Directory.EnumerateFiles(History, "*.jsonl").Count() >= 7) return new(false, 0);
-        if (File.Exists(file)) RejectReparse(file);
         byte[] line = Utf8.GetBytes(JsonSerializer.Serialize(sample, Json) + "\n");
-        using var output = new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+        using var output = TelemetryPaths.OpenWrite(file, exclusive: false);
         return HistoryJournal.Append(output, line, DailyLimit);
     }
 
-    private static void AtomicJson(string name, object value)
-    {
-        string target = Path.Combine(Root, name);
-        string temporary = target + ".tmp";
-        if (File.Exists(temporary)) RejectReparse(temporary);
-        if (File.Exists(target)) RejectReparse(target);
-        File.WriteAllText(temporary, JsonSerializer.Serialize(value, Json), Utf8);
-        for (int attempt = 0; ; attempt++)
-        {
-            try { File.Move(temporary, target, true); return; }
-            catch (Exception ex) when (attempt < 4 && (ex is IOException || ex is UnauthorizedAccessException)) { Thread.Sleep(50); }
-        }
-    }
-
-    private static void RejectReparse(string path)
-    {
-        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-            throw new IOException("Unexpected reparse point in telemetry path.");
-    }
+    private static void AtomicJson(string name, object value) =>
+        TelemetryPaths.AtomicWrite(Path.Combine(Root, name), Utf8.GetBytes(JsonSerializer.Serialize(value, Json)));
 }

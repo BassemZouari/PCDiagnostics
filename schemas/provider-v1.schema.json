@@ -85,6 +85,54 @@
                   "status"
                 ]
               }
+            },
+            "deviceFailureCount": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "deviceFailures": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "required": [
+                  "category",
+                  "errorType"
+                ],
+                "properties": {
+                  "category": {
+                    "type": "string"
+                  },
+                  "errorType": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "failureMarkerBlocksFreshness": {
+              "type": "boolean"
+            },
+            "failureMarker": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "required": [
+                "state",
+                "timestamp"
+              ],
+              "properties": {
+                "timestamp": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "state": {
+                  "const": "error"
+                }
+              }
             }
           },
           "required": [
