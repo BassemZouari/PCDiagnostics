@@ -56,7 +56,7 @@ internal static class Program
                         var quality = cpuThermal && cpuPower ? "cpu_available" : "partial";
                         var snapshot = new
                         {
-                            schemaVersion = 1, collectorVersion = "0.1.0", timestamp = now,
+                            schemaVersion = 1, collectorVersion = "0.2.0-dev.1", timestamp = now,
                             processId = process.Id, startedAt = process.StartTime.ToUniversalTime(),
                             sequence = ++sequence, intervalSeconds = IntervalSeconds, quality, storageUpdatedAt,
                             sampleDurationMilliseconds = cycle.Elapsed.TotalMilliseconds,
@@ -65,9 +65,9 @@ internal static class Program
                             sensors = readings
                         };
                         var selected = readings.Where(KeepHistory).Select(r => new { r.Id, r.Value, r.Status }).ToArray();
-                        var historyWritten = AppendHistory(now, new { timestamp = now, sequence, processId = process.Id, quality, metrics = selected });
+                        var historyResult = AppendHistory(now, new { timestamp = now, sequence, processId = process.Id, quality, metrics = selected });
                         AtomicJson("latest.json", snapshot);
-                        AtomicJson("status.json", new { timestamp = now, state = "running", quality, sequence, historyWritten });
+                        AtomicJson("status.json", new { timestamp = now, state = "running", quality, sequence, historyWritten = historyResult.Written, historyTailDiscardedBytes = historyResult.DiscardedTailBytes });
                         failures = 0;
                     }
                     catch (Exception ex)
@@ -108,7 +108,7 @@ internal static class Program
         (r.HardwareType == "Storage" && (r.Name == "Composite Temperature" || r.Name == "Life" || r.Name == "Percentage Used" || r.Name == "Available Spare")) ||
         (r.HardwareType == "Battery" && r.Type == "Level");
 
-    private static bool AppendHistory(DateTimeOffset now, object sample)
+    private static HistoryAppendResult AppendHistory(DateTimeOffset now, object sample)
     {
         string day = now.UtcDateTime.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var cutoff = now.UtcDateTime.Date.AddDays(-6);
@@ -124,18 +124,11 @@ internal static class Program
         }
         // Bound future-dated files too without erasing them after a clock rollback.
         string file = Path.Combine(History, day + ".jsonl");
-        if (!File.Exists(file) && Directory.EnumerateFiles(History, "*.jsonl").Count() >= 7) return false;
+        if (!File.Exists(file) && Directory.EnumerateFiles(History, "*.jsonl").Count() >= 7) return new(false, 0);
         if (File.Exists(file)) RejectReparse(file);
         byte[] line = Utf8.GetBytes(JsonSerializer.Serialize(sample, Json) + "\n");
         using var output = new FileStream(file, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
-        bool needsNewline = false;
-        if (output.Length > 0) { output.Seek(-1, SeekOrigin.End); needsNewline = output.ReadByte() != 10; }
-        if (output.Length + line.Length + (needsNewline ? 1 : 0) > DailyLimit) return false;
-        output.Seek(0, SeekOrigin.End);
-        if (needsNewline) output.WriteByte(10);
-        output.Write(line);
-        output.Flush();
-        return true;
+        return HistoryJournal.Append(output, line, DailyLimit);
     }
 
     private static void AtomicJson(string name, object value)

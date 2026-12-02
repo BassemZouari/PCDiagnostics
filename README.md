@@ -2,11 +2,11 @@
 
 Read-only, AI-accessible Windows workstation diagnostics. A fixed-function privileged .NET collector exposes hardware readings to ordinary-user PowerShell clients. Native Windows and NVIDIA providers add operating-system, process, storage and network diagnostics.
 
-**Private development candidate v0.3.0-dev.3. Not a public release or general-purpose installer.** Existing machine deployment is separate from this source tree. No supported new-machine installer yet.
+**Private development candidate v0.3.0-dev.4. Not a public release or general-purpose installer.** Existing machine deployment is separate from this source tree. No supported new-machine installer yet.
 
 ## Structure
-- src/collector: .NET 10 fixed-function collector and protected lower-level reader (collector v0.1.0).
-- src/cli: modular unified PowerShell 7 CLI (v0.3.0-dev.3), with a deterministic standalone bundle.
+- src/collector: .NET 10 fixed-function collector and protected lower-level reader (collector v0.2.0-dev.1).
+- src/cli: modular unified PowerShell 7 CLI (v0.3.0-dev.4), with a deterministic standalone bundle.
 - schemas: versioned diagnostic-envelope, collector-snapshot and ten provider JSON contracts.
 - tests: synthetic CLI contract and schema/build tests; opt-in live qualification for the original hardware profile.
 - scripts: pinned dependency acquisition, build and test commands.
@@ -18,6 +18,7 @@ Use PowerShell 7.5+ and the pinned .NET 10 SDK (global.json). Download upstream 
     pwsh -NoProfile -File scripts/fetch-dependencies.ps1
     pwsh -NoProfile -File scripts/build.ps1
     pwsh -NoProfile -File scripts/test.ps1
+    pwsh -NoProfile -File scripts/test-collector.ps1
 
 The dependency script verifies the official upstream archive digest. An existing archive can be supplied with -Archive. Build accepts -Dotnet with an absolute SDK executable path. The default tests are synthetic and do not require a collector, GPU or privileged access. Live tests are explicitly opt-in and assume an already-qualified original hardware deployment.
 
@@ -36,3 +37,5 @@ No arbitrary privileged commands, network listener or automatic repairs. The col
 Project licensing is deliberately pending review before any public publication or redistributable package; see docs/dependencies.md.
 
 The build creates artifacts/cli/pcdiag.ps1. Run the modular source for development or the generated standalone CLI for qualification. Do not copy it into the protected collector directory. The installed v0.2.0 remains separate.
+
+The development CLI supports -DeadlineSeconds 1..300 for the overall contained report engine (0 derives a budget). See docs/deadline-and-history.md for guarantees and limits. Collector journal tests need the pinned SDK, no elevated hardware access. No production upgrade.

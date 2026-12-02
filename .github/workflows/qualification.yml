@@ -22,3 +22,7 @@ jobs:
       - name: Synthetic contracts
         shell: pwsh
         run: ./scripts/test.ps1
+
+      - name: Collector history contracts
+        shell: pwsh
+        run: ./scripts/test-collector.ps1

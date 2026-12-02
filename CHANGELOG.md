@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-dev.4 - report deadlines and history journal candidate
+- Contain the complete report engine, including parsing, validation and serialization, under an overall deadline.
+- Reject incomplete report frames and preserve primary timeout classification during cleanup errors.
+- Recover incomplete JSONL tails and roll back failed history appends; add linked-source collector tests.
+- No production deployment.
+
 ## 0.3.0-dev.3 — native job containment candidate
 - Launch workers using creation-time Windows Job Object association and explicit inherited handle lists.
 - Verify job member cleanup, including root exit, parent death, nested jobs and sibling isolation.

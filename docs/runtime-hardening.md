@@ -22,3 +22,7 @@ Local qualification: 13/13 live modes, 16/16 fault/containment checks, 5/5 exten
 ## Follow-up in dev.3
 
 RUN-01 is addressed for tested process-lifecycle paths by creation-time job assignment and kill-on-close; see job-containment.md for scope, independent review and acceptance evidence. The earlier parent/descendant limitation describes dev.2. RUN-02 remains open. No collector or production upgrade has occurred.
+
+## Follow-up in dev.4
+
+RUN-02 is addressed for the overall supervised report budget, including JSON validation and assembly. Individual provider capture budgets remain; there is not a separate hard validation deadline for each provider. Native launch, teardown and final output are not hard real-time bounded. See deadline-and-history.md.

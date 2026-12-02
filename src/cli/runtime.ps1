@@ -64,6 +64,7 @@ function Read-ProviderOutput($p,$timer,[int]$limit,[int]$stdoutLimit,[int]$stder
         }
         if(-not $progress){Start-Sleep -Milliseconds 5}
     }
+    if($timer.ElapsedMilliseconds -ge ($limit*1000)){return [pscustomobject]@{state='timeout';error="Provider exceeded ${limit}s"}}
     [pscustomobject]@{state='ok';text=$stdout.ToString()}
 }
 function RunProvider([string]$name){

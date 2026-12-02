@@ -12,3 +12,7 @@ A read-only Copilot review of the unchanged v0.2.0 collector source completed th
 | COL-04 | P2 | Failed status writes can leave the prior running record. | Both readers already reject aged or mismatched snapshots; failures cannot be interpreted as fresh indefinitely. Add bounded collector-side failure evidence and regression tests for simultaneous output-write failures. Partially mitigated, open. |
 
 This review is not an exhaustive security assessment or approval of arbitrary privileged deployment. The live protected collector is unchanged. Raw reviewer output remains in ignored local artifacts; the findings here are generic and contain no telemetry or machine-specific identifiers.
+
+## Follow-up in dev.4
+
+COL-02 is addressed in the development candidate by HistoryJournal (complete-record boundary, partial-tail truncation, append/flush rollback and explicit rollback-failure reporting). See deadline-and-history.md. This is not a production deployment or a guarantee against filesystem failure. COL-01, COL-03 and COL-04 remain open or partly mitigated.
