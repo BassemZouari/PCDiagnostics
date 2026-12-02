@@ -98,6 +98,7 @@ function Assert-InstalledPayload([string]$Root,[string]$ReaderSid,[string]$Diges
 function Add-DeploymentPayload([string]$Root,[string]$ReaderSid,[string]$Archive,[string]$Digest) {
     Assert-Digest $Digest
     $target=Join-Path $Root ('payloads/'+$Digest)
+    if(Test-Path -LiteralPath (Join-Path $Root ('payloads/.retired-'+$Digest))){throw 'Incomplete retirement must be reconciled before installation'}
     # Read a bounded byte snapshot while holding a deny-write file share.
     $input=[IO.File]::Open($Archive,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
     try{

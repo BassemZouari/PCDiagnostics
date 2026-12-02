@@ -49,3 +49,5 @@ Offline protected deployment lifecycle: docs/deployment-lifecycle.md. Qualificat
 Managed runtime qualification: docs/managed-runtime.md. Dedicated demand-only task; not a production launcher.
 
 Managed handoff candidate: docs/managed-handoff.md. Qualification only; runtime acceptance remains required.
+
+Unreleased lifecycle preparation: docs/recovery-and-retirement.md. Reconciliation and selected inactive payload retirement; synthetic acceptance only, privileged qualification pending.

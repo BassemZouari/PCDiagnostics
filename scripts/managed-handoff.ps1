@@ -71,7 +71,7 @@ function Start-ManagedWorker([string]$Root,[string]$ReaderSid,[string]$Digest) {
 }
 function Invoke-ManagedHandoff {
     param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$ReaderSid,
-          [Parameter(Mandatory)][ValidateSet('Start','Switch','Rollback','Stop','Recover')][string]$Action,
+          [Parameter(Mandatory)][ValidateSet('Start','Switch','Rollback','Stop','Recover','Reconcile')][string]$Action,
           [Parameter(Mandatory)][long]$ExpectedGeneration,[string]$Archive,[string]$Digest,
           [switch]$SimulateFailureBeforeCommit)
     Assert-DeploymentAdministrator
@@ -83,10 +83,37 @@ function Invoke-ManagedHandoff {
     $lease=[IO.File]::Open($lock,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
     try{
         $state=Read-DeploymentState $Root $ReaderSid
-        if($state.generation -ne $ExpectedGeneration -or -not $state.active){throw 'Active deployment generation mismatch'}
+        if($state.generation -ne $ExpectedGeneration){throw 'Active deployment generation mismatch'}
+        $record=Read-RuntimeRecord $Root $ReaderSid
+        if($Action -eq 'Reconcile'){
+            if(-not $state.active -or -not $record -or $record.phase -eq 'stopped'){
+                if(@(Find-QualificationTask $Root).Count -or ($record -and $record.phase -ne 'stopped')){throw 'Unexpected inactive runtime; reconcile manually'}
+                Assert-StoreWorkerAbsent $Root
+                return (Get-ManagedRead $Root $ReaderSid)
+            }
+            if($record.phase -eq 'running'){
+                if($record.generation -ne $state.generation -or $record.digest -cne $state.active){throw 'Running runtime identity mismatch'}
+                $null=Get-ManagedCollectorVersion $Root $ReaderSid $state.active
+                $tasks=@(Find-QualificationTask $Root)
+                if($tasks.Count -gt 1){throw 'Ambiguous qualification task'}
+                $task=$null
+                if($tasks.Count -eq 1){$task=Assert-QualificationTask $Root $state.active $ReaderSid}
+                $exe=Get-ManagedCollectorPath $Root $state.active
+                $procs=@(Get-ManagedProcesses $exe)
+                # Never replace a live but stale worker on a single observation.
+                if($procs.Count -gt 1){throw 'Ambiguous managed worker identity'}
+                if($procs.Count -or ($task -and $task.State -eq 'Running')){
+                    return (Get-ManagedRead $Root $ReaderSid)
+                }
+                # Confirmed absent worker; mark the transition while holding the lease.
+                Set-ManagedPhase $Root $ReaderSid 'transitioning' $state.generation $state.active $null
+                $record=Read-RuntimeRecord $Root $ReaderSid
+            }
+            $Action='Recover'
+        }
+        if(-not $state.active){throw 'Active deployment generation mismatch'}
         $oldDigest=$state.active
         $null=Get-ManagedCollectorVersion $Root $ReaderSid $oldDigest
-        $record=Read-RuntimeRecord $Root $ReaderSid
         if($Action -eq 'Recover'){
             if(-not $record -or $record.phase -ne 'transitioning'){throw 'No interrupted handoff to reconcile'}
             # Authoritative state decides the recovery target. Never stop an unknown task.

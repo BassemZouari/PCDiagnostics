@@ -44,9 +44,19 @@ function Assert-QualificationTask([string]$Root,[string]$Digest,[string]$ReaderS
     }
     $t
 }
+function Get-CollectorProcesses {
+    # Elevated lifecycle callers must not treat inaccessible process paths as absence.
+    $workers=@(Get-CimInstance Win32_Process -Filter "Name='PCDiagnostics.Collector.exe'" -ErrorAction Stop)
+    if(@($workers|Where-Object {-not $_.ExecutablePath}).Count){throw 'Collector process path unavailable; absence not established'}
+    $workers
+}
 function Get-ManagedProcesses([string]$Exe) {
-    # Query only the fixed collector image; never kill by image name or PID guess.
-    @(Get-CimInstance Win32_Process -Filter "Name='PCDiagnostics.Collector.exe'" | Where-Object {$_.ExecutablePath -and $_.ExecutablePath -ieq $Exe})
+    @(Get-CollectorProcesses|Where-Object {$_.ExecutablePath -ieq $Exe})
+}
+function Assert-StoreWorkerAbsent([string]$Root) {
+    $Root=Assert-DeploymentRootName $Root
+    $prefix=$Root.TrimEnd('\')+'\'
+    if(@(Get-CollectorProcesses|Where-Object {$_.ExecutablePath.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)}).Count){throw 'Collector process absence not established'}
 }
 function Read-ManagedJson([string]$Path) {
     $s=[IO.File]::Open($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
