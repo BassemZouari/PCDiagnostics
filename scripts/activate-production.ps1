@@ -77,7 +77,7 @@ try{
     if(@(Find-QualificationTask $root).Count){throw 'Offline tick unexpectedly activated worker'}
     $legacyMutationAttempted=$true
     Disable-VerifiedLegacyCollector $ReaderSid $backup.legacyTaskFingerprint
-    if(@(Get-CollectorProcesses).Count -or (Get-LegacyTaskIdentity $ReaderSid).enabled){throw 'Legacy quiescence unconfirmed'}
+    Wait-VerifiedLegacyQuiescence $ReaderSid $backup.legacyTaskFingerprint
     $sample=Retry-Lease {Invoke-ManagedHandoff -Root $root -ReaderSid $ReaderSid -Action Start -ExpectedGeneration $Generation}
     if(-not $sample.fresh -or $sample.digest -cne $Digest -or $sample.generation -ne $Generation -or $sample.snapshot.collectorVersion -cne '0.2.0-dev.5'){throw 'Managed worker not qualified'}
     $tick=Wait-Tick ([DateTimeOffset]$sample.snapshot.startedAt) 'fresh' $sample.processId

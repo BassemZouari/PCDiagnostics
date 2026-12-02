@@ -85,13 +85,23 @@ function Disable-VerifiedLegacyCollector([string]$ReaderSid,[string]$Fingerprint
     $legacy.task.Enabled=$false
     # Disabled task State alone is not proof of process absence.
     if($legacy.task.GetInstances(0).Count){$legacy.task.Stop(0)}
+    Wait-VerifiedLegacyQuiescence $ReaderSid $Fingerprint
+}
+function Wait-VerifiedLegacyQuiescence([string]$ReaderSid,[string]$Fingerprint,[ValidateRange(1,30)][int]$Seconds=15) {
     $clock=[Diagnostics.Stopwatch]::StartNew()
     do{
         $now=Get-LegacyTaskIdentity $ReaderSid
         if($now.fingerprint -cne $Fingerprint -or $now.enabled){throw 'Legacy task changed during stop'}
-        if(-not $now.task.GetInstances(0).Count -and @(Get-ManagedProcesses $now.exe).Count -eq 0){return}
+        if(-not $now.task.GetInstances(0).Count){
+            $absent=$false
+            try{$absent=@(Get-CollectorProcesses).Count -eq 0}
+            catch{if($_.Exception.Message -cne 'Collector process path unavailable; absence not established'){throw}}
+            # A terminating process can temporarily lack an executable path.
+            # Retry observation only; never infer absence from an unreadable path.
+            if($absent){return}
+        }
         Start-Sleep -Milliseconds 250
-    }while($clock.Elapsed.TotalSeconds -lt 15)
+    }while($clock.Elapsed.TotalSeconds -lt $Seconds)
     throw 'Legacy collector quiescence not confirmed'
 }
 function Restore-VerifiedLegacyCollector([string]$ReaderSid,[string]$Fingerprint) {
