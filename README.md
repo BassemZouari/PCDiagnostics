@@ -2,11 +2,11 @@
 
 Read-only, AI-accessible Windows workstation diagnostics. A fixed-function privileged .NET collector exposes hardware readings to ordinary-user PowerShell clients. Native Windows and NVIDIA providers add operating-system, process, storage and network diagnostics.
 
-**Private development candidate v0.3.0-dev.5. Not a public release or general-purpose installer.** Existing machine deployment is separate from this source tree. No supported new-machine installer yet.
+**Private development candidate v0.3.0-rc.1. Not a public release or general-purpose installer.** Existing machine deployment is separate from this source tree. No supported new-machine installer yet.
 
 ## Structure
 - src/collector: .NET 10 fixed-function collector and protected lower-level reader (collector v0.2.0-dev.2).
-- src/cli: modular unified PowerShell 7 CLI (v0.3.0-dev.5), with a deterministic standalone bundle.
+- src/cli: modular unified PowerShell 7 CLI (v0.3.0-rc.1), with a deterministic standalone bundle.
 - schemas: versioned diagnostic-envelope, collector-snapshot and ten provider JSON contracts.
 - tests: synthetic CLI contract and schema/build tests; opt-in live qualification for the original hardware profile.
 - scripts: pinned dependency acquisition, build and test commands.
@@ -41,3 +41,5 @@ The build creates artifacts/cli/pcdiag.ps1. Run the modular source for developme
 The development CLI supports -DeadlineSeconds 1..300 for the overall contained report engine (0 derives a budget). See docs/deadline-and-history.md for guarantees and limits. Collector journal tests need the pinned SDK, no elevated hardware access. No production upgrade.
 
 Collector safety and failure-isolation changes: docs/collector-hardening.md. After building, opt in to tests/test-collector-integration.ps1 to qualify ordinary-user copies; never execute the checkout elevated.
+
+For local-only release candidate packaging and verification, see docs/release-candidate.md. Do not publish or install the package before the remaining release gates pass.

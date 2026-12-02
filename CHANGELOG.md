@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-rc.1 - private qualification candidate
+- Build a deterministic local package from exact committed source and pinned dependencies.
+- Verify external archive digest, strict allowlist and per-file manifest integrity.
+- Add mutated-package acceptance tests. No binary publication or production upgrade.
+
 ## 0.3.0-dev.5 - collector hardening candidate
 - Validate directory ancestry and opened leaf identity, reject reparse points and hardlinks before writes.
 - Isolate hardware-device exceptions, retain bounded evidence and invalidate failed storage freshness.
