@@ -8,7 +8,7 @@ foreach($file in 'release-contract.ps1','deployment-store.ps1','managed-runtime.
 }
 Assert-DeploymentAdministrator
 $verified=Get-VerifiedRelease -Archive $Archive -ExpectedSha256 $Digest
-if($verified.manifest.packageVersion -cne '0.3.0-rc.5'){throw 'Expected RC5 package'}
+if($verified.manifest.packageVersion -cne '0.3.0-rc.6'){throw 'Expected RC6 package'}
 New-DeploymentRoot $Root $ReaderSid
 $state=Invoke-DeploymentTransaction -Root $Root -ReaderSid $ReaderSid -Action Install -ExpectedGeneration 0 -Archive $Archive -Digest $Digest
 if($state.generation -ne 1 -or $state.active -cne $Digest){throw 'Unexpected activation state'}

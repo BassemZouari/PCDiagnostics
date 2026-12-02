@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0-rc.6 - stable managed production candidate
+- Add the fixed stable production root and isolated task identities, with legacy task and collector exclusion.
+- Add verified legacy preflight and reversible production migration rehearsal tooling.
+
 ## 0.3.0-rc.5 - managed diagnostics and recovery candidate
 - Integrate the managed identity-qualified reader and bounded committed history into the standalone CLI, using an explicit target and no legacy fallback.
 - Add protected periodic SYSTEM supervisor, verified boot configuration, automatic recovery and safe removal; 16 native checks passed. Actual reboot remains unqualified.

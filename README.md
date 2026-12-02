@@ -55,3 +55,5 @@ Unreleased lifecycle preparation: docs/recovery-and-retirement.md. Reconciliatio
 Protected periodic recovery: docs/recovery-supervisor.md. Native periodic recovery and cleanup qualified (16/16); actual boot execution and production migration pending.
 
 RC5 managed CLI and migration boundary: docs/managed-cli.md. Default legacy route preserved; explicit protected qualification target only. Candidate is local-only, not a production installation.
+
+RC6 stable managed root and migration rehearsal: docs/production-migration.md. Native acceptance required before permanent cutover.

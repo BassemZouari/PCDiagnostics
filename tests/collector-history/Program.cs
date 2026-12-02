@@ -121,6 +121,15 @@ Test("managed_location_rejects_legacy", () => Fails<IOException>(() => ManagedLo
 Test("managed_location_rejects_wrong_ancestor", () => Fails<IOException>(() => ManagedLocation.Resolve(Path.Combine(@"C:\Temp\PCDiagnostics-Deployment-Qualification-0123456789ab\payloads",new string('A',64),"collector"), @"C:\Program Files")));
 Test("managed_location_rejects_bad_digest", () => Fails<IOException>(() => ManagedLocation.Resolve(@"C:\Program Files\PCDiagnostics-Deployment-Qualification-0123456789ab\payloads\bad\collector", @"C:\Program Files")));
 Test("managed_location_rejects_nested_payload", () => Fails<IOException>(() => ManagedLocation.Resolve(Path.Combine(@"C:\Program Files\PCDiagnostics-Deployment-Qualification-0123456789ab\nested\payloads",new string('A',64),"collector"), @"C:\Program Files")));
+Test("managed_location_stable_root", () => {
+    string basePath = Path.GetFullPath(@"C:\Program Files");
+    string root = Path.Combine(basePath, "PCDiagnostics-Managed");
+    string digest = new string('A', 64);
+    var result = ManagedLocation.Resolve(Path.Combine(root, "payloads", digest, "collector"), basePath);
+    Require(result.Data == Path.Combine(root, "data") && result.Digest == digest);
+});
+Test("managed_location_rejects_stable_root_lookalike", () => Fails<IOException>(() => ManagedLocation.Resolve(Path.Combine(@"C:\Program Files\PCDiagnostics-Managed-Other\payloads",new string('A',64),"collector"), @"C:\Program Files")));
+Test("managed_location_rejects_stable_root_wrong_ancestor", () => Fails<IOException>(() => ManagedLocation.Resolve(Path.Combine(@"C:\Temp\PCDiagnostics-Managed\payloads",new string('A',64),"collector"), @"C:\Program Files")));
 string json = JsonSerializer.Serialize(results);
 Console.WriteLine(json);
 using var doc = JsonDocument.Parse(json);

@@ -22,7 +22,7 @@ function Remove-VerifiedInactivePayload {
         $record=Read-RuntimeRecord $Root $ReaderSid
         if($record -and $record.phase -ne 'stopped'){throw 'Runtime must be stopped before physical removal'}
         if(@(Find-QualificationTask $Root).Count){throw 'Qualification task must be absent'}
-        $recoveryName=(Get-QualificationTaskName $Root).Replace('PCDiagnostics-Qualification-','PCDiagnostics-Recovery-')
+        $recoveryName=Get-RecoveryTaskName $Root
         if((Test-Path -LiteralPath (Join-Path $Root 'supervisor.json')) -or @(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop|Where-Object TaskName -ceq $recoveryName).Count){throw 'Remove recovery supervisor before physical retirement'}
         Assert-StoreWorkerAbsent $Root
         $verified=Get-VerifiedRelease -Archive $Archive -ExpectedSha256 $Digest

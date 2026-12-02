@@ -16,7 +16,7 @@ param(
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
-$version='0.3.0-rc.5'
+$version='0.3.0-rc.6'
 $root='C:\Program Files\PCDiagnostics'
 $script:CliEntryPath=$PSCommandPath
 # BEGIN MODULES
@@ -67,7 +67,7 @@ $plan=switch($Mode){
     diagnose {@('hardware','os','processes','gpu','storage','network','events','limits','smart')}
 }
 if($Mode -eq 'help'){
-    [pscustomobject]@{schemaVersion=1;version=$version;modes=@('status','cpu','memory','gpu','storage','network','processes','events','sensors','history','diagnose','throttling','smart');examples=@('pcdiag.ps1 status','pcdiag.ps1 sensors -HardwareType Cpu','pcdiag.ps1 processes -Top 15 -SampleSeconds 3','pcdiag.ps1 history -Minutes 60 -MaxSamples 360','pcdiag.ps1 status -ManagedRoot <protected qualification root>');exitCodes=@{success=0;partialOrStale=2;noUsableProvider=1};readOnly=$true}|ConvertTo-Json -Depth 5 -Compress
+    [pscustomobject]@{schemaVersion=1;version=$version;modes=@('status','cpu','memory','gpu','storage','network','processes','events','sensors','history','diagnose','throttling','smart');examples=@('pcdiag.ps1 status','pcdiag.ps1 sensors -HardwareType Cpu','pcdiag.ps1 processes -Top 15 -SampleSeconds 3','pcdiag.ps1 history -Minutes 60 -MaxSamples 360','pcdiag.ps1 status -ManagedRoot <protected managed root>');exitCodes=@{success=0;partialOrStale=2;noUsableProvider=1};readOnly=$true}|ConvertTo-Json -Depth 5 -Compress
     exit 0
 }
 if(-not $Supervised){Invoke-ReportWithDeadline -providers @($plan)}

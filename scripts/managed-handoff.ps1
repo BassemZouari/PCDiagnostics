@@ -1,11 +1,13 @@
-# Isolated qualification transactions. Requires release-contract, deployment-store,
-# managed-runtime and managed-reader. No production task routing.
+# Protected managed transactions. Requires release-contract, deployment-store,
+# managed-runtime, managed-reader and recovery-supervisor for production.
 function Get-ManagedCollectorVersion([string]$Root,[string]$ReaderSid,[string]$Digest) {
     $manifest=Assert-InstalledPayload $Root $ReaderSid $Digest
+    if((Test-ProductionRoot $Root) -and $manifest.packageVersion -cne '0.3.0-rc.6'){throw 'Package lacks stable production-root support'}
     switch($manifest.packageVersion){
         '0.3.0-rc.3' { '0.2.0-dev.3' }
         '0.3.0-rc.4' { '0.2.0-dev.4' }
         '0.3.0-rc.5' { '0.2.0-dev.4' }
+        '0.3.0-rc.6' { '0.2.0-dev.5' }
         default { throw 'Package does not support managed handoff' }
     }
 }
@@ -49,6 +51,7 @@ function Start-ManagedWorker([string]$Root,[string]$ReaderSid,[string]$Digest) {
     $name=Get-QualificationTaskName $Root
     if(@(Find-QualificationTask $Root).Count -or @(Get-ManagedProcesses $exe).Count){throw 'Existing qualification task or worker; reconcile'}
     Assert-StoreWorkerAbsent $Root
+    Assert-ProductionStartAllowed $Root $ReaderSid
     $data=Join-Path $Root 'data'
     if(-not (Test-Path -LiteralPath $data)){[IO.Directory]::CreateDirectory($data)|Out-Null}
     Assert-ProtectedObject $data $ReaderSid
@@ -91,6 +94,7 @@ function Invoke-ManagedHandoff {
             if(-not $state.active -or -not $record -or $record.phase -eq 'stopped'){
                 if(@(Find-QualificationTask $Root).Count -or ($record -and $record.phase -ne 'stopped')){throw 'Unexpected inactive runtime; reconcile manually'}
                 Assert-StoreWorkerAbsent $Root
+    Assert-ProductionStartAllowed $Root $ReaderSid
                 return (Get-ManagedRead $Root $ReaderSid)
             }
             if($record.phase -eq 'running'){
@@ -139,6 +143,7 @@ function Invoke-ManagedHandoff {
         }
         if($record -and $record.phase -eq 'transitioning'){throw 'Interrupted handoff; run explicit recovery after verifying state'}
         if($Action -eq 'Start'){
+            Assert-ProductionStartAllowed $Root $ReaderSid
             if(($record -and $record.phase -ne 'stopped') -or @(Find-QualificationTask $Root).Count){throw 'Runtime not quiescent'}
             Set-ManagedPhase $Root $ReaderSid 'transitioning' $state.generation $oldDigest $null
             $sample=Start-ManagedWorker $Root $ReaderSid $oldDigest

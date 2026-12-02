@@ -23,7 +23,7 @@ $good=Fixture 'fresh'
 $code=RunCollector $good
 $snapshot=Get-Content (Join-Path $good 'data/latest.json') -Raw|ConvertFrom-Json -DateKind String
 $status=Get-Content (Join-Path $good 'data/status.json') -Raw|ConvertFrom-Json -DateKind String
-Check 'fresh_tree_and_lock_created' ($code -eq 0 -and (Test-Path (Join-Path $good 'data/collector.lock')) -and $snapshot.collectorVersion -eq '0.2.0-dev.4' -and $status.state -eq 'running' -and $status.processId -eq $snapshot.processId -and $null -ne $snapshot.deviceFailureCount)
+Check 'fresh_tree_and_lock_created' ($code -eq 0 -and (Test-Path (Join-Path $good 'data/collector.lock')) -and $snapshot.collectorVersion -eq '0.2.0-dev.5' -and $status.state -eq 'running' -and $status.processId -eq $snapshot.processId -and $null -ne $snapshot.deviceFailureCount)
 $historyFile=Join-Path $good ('data/history/'+[DateTime]::UtcNow.ToString('yyyyMMdd')+'.jsonl')
 $before=@(Get-Content $historyFile)
 $tail='{"partial":'

@@ -2,8 +2,8 @@
 # No lifecycle mutators or top-level installer statements are included.
 function Get-ManagedReadDefinitions([string]$RepositoryRoot) {
     $groups=[ordered]@{
-        'deployment-store.ps1'=@('Assert-DeploymentRootName','Assert-ProtectedObject','Assert-Digest','Read-DeploymentState')
-        'managed-runtime.ps1'=@('Get-QualificationTaskName','Get-ManagedCollectorPath','Read-RecoveryConfiguration','Get-QualificationWorkerLimit','Assert-QualificationTask','Read-ManagedJson')
+        'deployment-store.ps1'=@('Assert-DeploymentRootName','Get-QualificationTaskName','Assert-ProtectedObject','Assert-Digest','Read-DeploymentState')
+        'managed-runtime.ps1'=@('Get-ManagedCollectorPath','Read-RecoveryConfiguration','Get-QualificationWorkerLimit','Assert-QualificationTask','Read-ManagedJson')
         'managed-reader.ps1'=@('Read-RuntimeRecord','Get-ManagedRead')
     }
     $definitions=foreach($file in $groups.Keys){

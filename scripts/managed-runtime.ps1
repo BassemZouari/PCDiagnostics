@@ -1,9 +1,5 @@
-# Isolated demand-start qualification only. No production task routing.
+# Protected managed worker lifecycle, with production startup exclusion.
 # Requires release-contract.ps1 and deployment-store.ps1.
-function Get-QualificationTaskName([string]$Root) {
-    $rootPath=Assert-DeploymentRootName $Root
-    'PCDiagnostics-Qualification-'+[IO.Path]::GetFileName($rootPath).Substring('PCDiagnostics-Deployment-Qualification-'.Length)
-}
 function Get-ManagedCollectorPath([string]$Root,[string]$Digest) {
     Assert-Digest $Digest
     Join-Path (Assert-DeploymentRootName $Root) ('payloads/'+$Digest+'/collector/PCDiagnostics.Collector.exe')
@@ -25,15 +21,35 @@ function Read-RecoveryConfiguration([string]$Root,[string]$ReaderSid) {
 function Get-QualificationWorkerLimit([string]$Root,[string]$ReaderSid) {
     if(Read-RecoveryConfiguration $Root $ReaderSid){'PT0S'}else{'PT2M'}
 }
+function Assert-NoOtherCollectorLaunchers([switch]$AllowLegacy) {
+    foreach($task in Get-ScheduledTask -ErrorAction Stop){
+        if(-not $task.Settings.Enabled){continue}
+        if($AllowLegacy -and $task.TaskPath -ceq '\' -and $task.TaskName -ceq 'PCDiagnostics-Collector'){continue}
+        foreach($action in $task.Actions){
+            if($action.Execute -and [IO.Path]::GetFileName($action.Execute.Trim('"')) -ieq 'PCDiagnostics.Collector.exe'){throw 'Another enabled collector launcher exists'}
+        }
+    }
+}
+function Assert-ProductionStartAllowed([string]$Root,[string]$ReaderSid) {
+    if(-not (Test-ProductionRoot $Root)){return}
+    # The legacy registration is preserved as the rollback path, but must be disabled.
+    $legacy=@(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop|Where-Object TaskName -ceq 'PCDiagnostics-Collector')
+    if($legacy.Count -gt 1 -or ($legacy.Count -eq 1 -and ($legacy[0].Settings.Enabled -or $legacy[0].State -eq 'Running'))){throw 'Legacy collector task must be disabled before managed production startup'}
+    Assert-NoOtherCollectorLaunchers
+    if(@(Get-CollectorProcesses).Count){throw 'Another collector process is present; managed production startup refused'}
+    if(-not (Read-RecoveryConfiguration $Root $ReaderSid)){throw 'Production recovery supervisor configuration required'}
+    $null=Assert-RecoveryTask $Root $ReaderSid
+}
 function Register-ProtectedQualificationTask([string]$Root,[string]$Digest,[string]$ReaderSid) {
     Assert-DeploymentAdministrator
+    Assert-ProductionStartAllowed $Root $ReaderSid
     $name=Get-QualificationTaskName $Root
     $exe=Get-ManagedCollectorPath $Root $Digest
     $sid=[Security.Principal.SecurityIdentifier]::new($ReaderSid)
     if($sid.Value -notmatch '^S-1-5-21-(?:\d+-){3}\d+$'){throw 'Expected ordinary account SID'}
     $svc=New-Object -ComObject 'Schedule.Service';$svc.Connect()
     $definition=$svc.NewTask(0)
-    $definition.RegistrationInfo.Description='Disposable PCDiagnostics demand-only qualification'
+    $definition.RegistrationInfo.Description='Protected PCDiagnostics managed collector'
     $definition.Principal.UserId='SYSTEM';$definition.Principal.LogonType=5;$definition.Principal.RunLevel=1
     $definition.Settings.AllowDemandStart=$true;$definition.Settings.Enabled=$true
     $definition.Settings.DisallowStartIfOnBatteries=$false;$definition.Settings.StopIfGoingOnBatteries=$false

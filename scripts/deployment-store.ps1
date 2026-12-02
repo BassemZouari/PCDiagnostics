@@ -1,13 +1,25 @@
-# Qualification-only protected payload store. Never controls the live task or legacy installation.
+# Protected managed payload store; stable production and isolated qualification namespaces.
 # Dot-source release-contract.ps1 first. Run changes with ordinary native elevation.
 function Assert-DeploymentRootName([string]$Root) {
     $base=[Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
     $full=[IO.Path]::GetFullPath($Root)
-    if([IO.Path]::GetDirectoryName($full) -ine $base -or [IO.Path]::GetFileName($full) -cnotmatch '^PCDiagnostics-Deployment-Qualification-[0-9a-f]{12}$'){
-        throw 'Only dedicated qualification roots under Program Files are supported'
+    if([IO.Path]::GetDirectoryName($full) -ine $base -or ([IO.Path]::GetFileName($full) -cne 'PCDiagnostics-Managed' -and [IO.Path]::GetFileName($full) -cnotmatch '^PCDiagnostics-Deployment-Qualification-[0-9a-f]{12}$')){
+        throw 'Only the stable managed root and dedicated qualification roots under Program Files are supported'
     }
     if((Get-Item -LiteralPath $base -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Program Files reparse point rejected'}
     $full
+}
+function Test-ProductionRoot([string]$Root) {
+    [IO.Path]::GetFileName((Assert-DeploymentRootName $Root)) -ceq 'PCDiagnostics-Managed'
+}
+function Get-QualificationTaskName([string]$Root) {
+    $name=[IO.Path]::GetFileName((Assert-DeploymentRootName $Root))
+    if($name -ceq 'PCDiagnostics-Managed'){return 'PCDiagnostics-Managed-Collector'}
+    'PCDiagnostics-Qualification-'+$name.Substring('PCDiagnostics-Deployment-Qualification-'.Length)
+}
+function Get-RecoveryTaskName([string]$Root) {
+    if(Test-ProductionRoot $Root){return 'PCDiagnostics-Managed-Recovery'}
+    (Get-QualificationTaskName $Root).Replace('PCDiagnostics-Qualification-','PCDiagnostics-Recovery-')
 }
 function Assert-DeploymentAdministrator {
     if(-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne [Runtime.InteropServices.Architecture]::X64){throw 'Windows x64 required'}
@@ -106,7 +118,11 @@ function Add-DeploymentPayload([string]$Root,[string]$ReaderSid,[string]$Archive
         $bytes=[byte[]]::new([int]$input.Length);$input.ReadExactly($bytes)
     }finally{$input.Dispose()}
     if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $Digest){throw 'Archive SHA256 mismatch'}
-    if(Test-Path -LiteralPath $target){return (Assert-InstalledPayload $Root $ReaderSid $Digest)}
+    if(Test-Path -LiteralPath $target){
+        $existing=Assert-InstalledPayload $Root $ReaderSid $Digest
+        if((Test-ProductionRoot $Root) -and $existing.packageVersion -cne '0.3.0-rc.6'){throw 'Package lacks stable production-root support'}
+        return $existing
+    }
     $stage=Join-Path $Root ('payloads/.stage-'+[guid]::NewGuid().ToString('N'))
     [IO.Directory]::CreateDirectory($stage)|Out-Null
     Assert-ProtectedObject $stage $ReaderSid
@@ -114,6 +130,7 @@ function Add-DeploymentPayload([string]$Root,[string]$ReaderSid,[string]$Archive
     $zip=Join-Path $stage 'release.zip'
     Write-DeploymentFile $zip $bytes
     $v=Get-VerifiedRelease -Archive $zip -ExpectedSha256 $Digest
+    if((Test-ProductionRoot $Root) -and $v.manifest.packageVersion -cne '0.3.0-rc.6'){throw 'Package lacks stable production-root support'}
     foreach($dir in 'collector','cli'){[IO.Directory]::CreateDirectory((Join-Path $stage $dir))|Out-Null}
     foreach($name in @('manifest.json')+$script:ReleaseFiles){Write-DeploymentFile (Join-Path $stage $name) $v.files[$name]}
     [IO.Directory]::Move($stage,$target)
@@ -140,9 +157,9 @@ function Invoke-DeploymentTransaction {
             $runtime=[IO.File]::ReadAllText($runtimePath)|ConvertFrom-Json
             if($runtime.schemaVersion -ne 1 -or $runtime.phase -cne 'stopped'){throw 'Managed runtime must be stopped before offline deployment'}
         }
-        $qualificationName='PCDiagnostics-Qualification-'+[IO.Path]::GetFileName($Root).Substring('PCDiagnostics-Deployment-Qualification-'.Length)
+        $qualificationName=Get-QualificationTaskName $Root
         if(@(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop|Where-Object TaskName -ceq $qualificationName).Count){throw 'Qualification task must be removed before offline deployment'}
-        $recoveryName=$qualificationName.Replace('PCDiagnostics-Qualification-','PCDiagnostics-Recovery-')
+        $recoveryName=Get-RecoveryTaskName $Root
         if((Test-Path -LiteralPath (Join-Path $Root 'supervisor.json')) -or @(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop|Where-Object TaskName -ceq $recoveryName).Count){throw 'Remove recovery supervisor before offline deployment'}
         $old=Read-DeploymentState $Root $ReaderSid
         if($old.generation -ne $ExpectedGeneration){throw 'Deployment generation conflict'}

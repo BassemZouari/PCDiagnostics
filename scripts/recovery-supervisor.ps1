@@ -1,8 +1,5 @@
-# Qualification-only protected periodic reconciliation. No production task routing.
+# Protected periodic reconciliation for managed production or qualification stores.
 # Requires release-contract, deployment-store, managed-runtime, managed-reader and managed-handoff.
-function Get-RecoveryTaskName([string]$Root) {
-    (Get-QualificationTaskName $Root).Replace('PCDiagnostics-Qualification-','PCDiagnostics-Recovery-')
-}
 function Assert-RecoveryEngine([string]$Engine) {
     $base=[Environment]::GetFolderPath('ProgramFiles')
     $prefix=[IO.Path]::Combine($base,'WindowsApps')+'\'
@@ -84,7 +81,7 @@ function Install-ProtectedRecoverySupervisor {
         $null=Read-RecoveryConfiguration $Root $ReaderSid
         $svc=New-Object -ComObject 'Schedule.Service';$svc.Connect()
         $d=$svc.NewTask(0)
-        $d.RegistrationInfo.Description='PCDiagnostics isolated periodic recovery qualification'
+        $d.RegistrationInfo.Description='PCDiagnostics protected periodic recovery'
         $d.Principal.UserId='SYSTEM';$d.Principal.LogonType=5;$d.Principal.RunLevel=1
         $d.Settings.Enabled=$false;$d.Settings.AllowDemandStart=$true
         $d.Settings.DisallowStartIfOnBatteries=$false;$d.Settings.StopIfGoingOnBatteries=$false
