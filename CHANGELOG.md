@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased - RC5 lifecycle preparation
+- Add protected periodic SYSTEM supervisor, verified boot configuration, automatic recovery and safe removal; 16 native checks passed. Actual reboot remains unqualified.
 - Add idempotent reconciliation for a confirmed absent managed worker, preserving stopped/offline intent.
 - Add digest-specific resumable physical retirement of fully inactive verified payloads, preserving data and control records.
 - Qualify 32 ordinary-user lifecycle contracts and 25 privileged recovery/retirement checks against RC3/RC4 payloads; automatic scheduling remains pending.
