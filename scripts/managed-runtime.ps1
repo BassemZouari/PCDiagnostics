@@ -39,7 +39,7 @@ function Read-ManagedJson([string]$Path) {
         [Text.UTF8Encoding]::new($false,$true).GetString($bytes)|ConvertFrom-Json -DateKind String
     }finally{$s.Dispose()}
 }
-function Wait-ManagedSample([string]$Root,[string]$Digest,[datetimeoffset]$NotBefore,[int]$PreviousPid=0,[long]$MinSequence=1) {
+function Wait-ManagedSample([string]$Root,[string]$Digest,[datetimeoffset]$NotBefore,[int]$PreviousPid=0,[long]$MinSequence=1,[string]$ExpectedVersion='0.2.0-dev.3') {
     $exe=Get-ManagedCollectorPath $Root $Digest
     $name=Get-QualificationTaskName $Root
     $clock=[Diagnostics.Stopwatch]::StartNew()
@@ -54,7 +54,7 @@ function Wait-ManagedSample([string]$Root,[string]$Digest,[datetimeoffset]$NotBe
             try{$failure=Read-ManagedJson $failurePath}catch{if($_.Exception.GetBaseException() -isnot [IO.FileNotFoundException]){throw}}
             $stamp=[DateTimeOffset]$latest.timestamp
             $age=([DateTimeOffset]::UtcNow-$stamp).TotalSeconds
-            if($procs.Count -eq 1 -and $procs[0].SessionId -eq 0 -and $procs[0].ProcessId -eq $latest.processId -and $latest.processId -ne $PreviousPid -and $status.processId -eq $latest.processId -and $latest.deploymentDigest -ceq $Digest -and $status.deploymentDigest -ceq $Digest -and $latest.sequence -eq $status.sequence -and $latest.sequence -ge $MinSequence -and $latest.timestamp -eq $status.timestamp -and $status.state -eq 'running' -and $stamp -ge $NotBefore -and $age -ge -2 -and $age -le 25 -and ($null -eq $failure -or ($failure.state -eq 'error' -and [DateTimeOffset]$failure.timestamp -lt $stamp)) -and $latest.collectorVersion -eq '0.2.0-dev.3' -and $latest.quality -eq 'cpu_available' -and @($latest.sensors|Where-Object {$_.hardwareType -eq 'Cpu' -and $_.name -eq 'CPU Package' -and $_.status -eq 'reported' -and $_.type -eq 'Temperature' -and $null -ne $_.value -and $_.value -is [ValueType] -and [double]::IsFinite([double]$_.value)}).Count -ge 1 -and (Get-ScheduledTask -TaskName $name -TaskPath '\').State -eq 'Running'){
+            if($procs.Count -eq 1 -and $procs[0].SessionId -eq 0 -and $procs[0].ProcessId -eq $latest.processId -and $latest.processId -ne $PreviousPid -and $status.processId -eq $latest.processId -and $latest.deploymentDigest -ceq $Digest -and $status.deploymentDigest -ceq $Digest -and $latest.sequence -eq $status.sequence -and $latest.sequence -ge $MinSequence -and $latest.timestamp -eq $status.timestamp -and $status.state -eq 'running' -and $stamp -ge $NotBefore -and $age -ge -2 -and $age -le 25 -and ($null -eq $failure -or ($failure.state -eq 'error' -and [DateTimeOffset]$failure.timestamp -lt $stamp)) -and $latest.collectorVersion -ceq $ExpectedVersion -and $latest.quality -eq 'cpu_available' -and @($latest.sensors|Where-Object {$_.hardwareType -eq 'Cpu' -and $_.name -eq 'CPU Package' -and $_.status -eq 'reported' -and $_.type -eq 'Temperature' -and $null -ne $_.value -and $_.value -is [ValueType] -and [double]::IsFinite([double]$_.value)}).Count -ge 1 -and (Get-ScheduledTask -TaskName $name -TaskPath '\').State -eq 'Running'){
                 $owner=Invoke-CimMethod -InputObject $procs[0] -MethodName GetOwnerSid
                 if($owner.ReturnValue -eq 0 -and $owner.Sid -eq 'S-1-5-18'){return $latest}
             }

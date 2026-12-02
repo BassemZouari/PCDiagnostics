@@ -131,6 +131,16 @@ function Invoke-DeploymentTransaction {
     Assert-ProtectedObject $lock $ReaderSid
     $lease=[IO.File]::Open($lock,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
     try{
+        # Offline changes must never race a managed task or an interrupted handoff.
+        $runtimePath=Join-Path $Root 'runtime.json'
+        if(Test-Path -LiteralPath $runtimePath){
+            Assert-ProtectedObject $runtimePath $ReaderSid
+            if((Get-Item -LiteralPath $runtimePath).Length -gt 4096){throw 'Runtime record exceeds limit'}
+            $runtime=[IO.File]::ReadAllText($runtimePath)|ConvertFrom-Json
+            if($runtime.schemaVersion -ne 1 -or $runtime.phase -cne 'stopped'){throw 'Managed runtime must be stopped before offline deployment'}
+        }
+        $qualificationName='PCDiagnostics-Qualification-'+[IO.Path]::GetFileName($Root).Substring('PCDiagnostics-Deployment-Qualification-'.Length)
+        if(@(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop|Where-Object TaskName -ceq $qualificationName).Count){throw 'Qualification task must be removed before offline deployment'}
         $old=Read-DeploymentState $Root $ReaderSid
         if($old.generation -ne $ExpectedGeneration){throw 'Deployment generation conflict'}
         if($old.generation -eq [long]::MaxValue){throw 'Deployment generation exhausted'}

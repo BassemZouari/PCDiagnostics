@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0-rc.4 - managed handoff candidate
+- Add managed generation-aware reader, deployment lease and transition records.
+- Qualify live switch, precommit activation failure, rollback and explicit interrupted-transition recovery.
+- Qualification-only tasks; no production routing.
+
 ## 0.3.0-rc.3 - isolated managed runtime candidate
 - Derive stable qualification telemetry location from a constrained protected payload path.
 - Include deployment digest in managed telemetry; qualify fixed demand-only SYSTEM startup, stop and restart.

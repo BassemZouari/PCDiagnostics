@@ -78,7 +78,7 @@ internal static class Program
                     var quality = cpuThermal && cpuPower && safety.FailureCount == 0 ? "cpu_available" : "partial";
                     var snapshot = new
                     {
-                        schemaVersion = 1, collectorVersion = "0.2.0-dev.3", deploymentDigest = DeploymentDigest, timestamp = now,
+                        schemaVersion = 1, collectorVersion = "0.2.0-dev.4", deploymentDigest = DeploymentDigest, timestamp = now,
                         processId = process.Id, startedAt = process.StartTime.ToUniversalTime(),
                         sequence = ++sequence, intervalSeconds = IntervalSeconds, quality, storageUpdatedAt,
                         sampleDurationMilliseconds = cycle.Elapsed.TotalMilliseconds,
