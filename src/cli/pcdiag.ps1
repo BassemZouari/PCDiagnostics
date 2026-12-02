@@ -10,12 +10,13 @@ param(
     [ValidateRange(1,10)][int]$SampleSeconds=2,
     [ValidateSet('','hardware','os','gpu','storage','network','processes','events','history','limits','smart')][string]$Worker='',
     [ValidateRange(0,300)][int]$DeadlineSeconds=0,
+    [ValidateScript({-not [string]::IsNullOrWhiteSpace($_)})][string]$ManagedRoot='',
     [switch]$Supervised
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
-$version='0.3.0-rc.4'
+$version='0.3.0-rc.5'
 $root='C:\Program Files\PCDiagnostics'
 $script:CliEntryPath=$PSCommandPath
 # BEGIN MODULES
@@ -28,6 +29,13 @@ $script:CliEntryPath=$PSCommandPath
 . (Join-Path $PSScriptRoot 'runtime.ps1')
 . (Join-Path $PSScriptRoot 'deadline.ps1')
 # END MODULES
+if($ManagedRoot){
+    # BEGIN MANAGED CONTRACT
+    $repositoryRoot=Split-Path (Split-Path $PSScriptRoot)
+    . (Join-Path $repositoryRoot 'scripts/managed-read-definitions.ps1')
+    . ([scriptblock]::Create((Get-ManagedReadDefinitions $repositoryRoot)))
+    # END MANAGED CONTRACT
+}
 if($Worker){
     [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
     try{
@@ -59,7 +67,7 @@ $plan=switch($Mode){
     diagnose {@('hardware','os','processes','gpu','storage','network','events','limits','smart')}
 }
 if($Mode -eq 'help'){
-    [pscustomobject]@{schemaVersion=1;version=$version;modes=@('status','cpu','memory','gpu','storage','network','processes','events','sensors','history','diagnose','throttling','smart');examples=@('pcdiag.ps1 status','pcdiag.ps1 sensors -HardwareType Cpu','pcdiag.ps1 processes -Top 15 -SampleSeconds 3','pcdiag.ps1 history -Minutes 60 -MaxSamples 360');exitCodes=@{success=0;partialOrStale=2;noUsableProvider=1};readOnly=$true}|ConvertTo-Json -Depth 5 -Compress
+    [pscustomobject]@{schemaVersion=1;version=$version;modes=@('status','cpu','memory','gpu','storage','network','processes','events','sensors','history','diagnose','throttling','smart');examples=@('pcdiag.ps1 status','pcdiag.ps1 sensors -HardwareType Cpu','pcdiag.ps1 processes -Top 15 -SampleSeconds 3','pcdiag.ps1 history -Minutes 60 -MaxSamples 360','pcdiag.ps1 status -ManagedRoot <protected qualification root>');exitCodes=@{success=0;partialOrStale=2;noUsableProvider=1};readOnly=$true}|ConvertTo-Json -Depth 5 -Compress
     exit 0
 }
 if(-not $Supervised){Invoke-ReportWithDeadline -providers @($plan)}

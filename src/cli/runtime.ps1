@@ -75,6 +75,7 @@ function RunProvider([string]$name){
         Initialize-JobProcess
         $argsList=@('-NoProfile','-NonInteractive','-File',$script:CliEntryPath,'-Mode',$Mode,'-Worker',$name,'-Top',"$Top",'-Hours',"$Hours",'-Minutes',"$Minutes",'-MaxSamples',"$MaxSamples",'-SampleSeconds',"$SampleSeconds")
         if($HardwareType){$argsList+=@('-HardwareType',$HardwareType)}
+        if($ManagedRoot){$argsList+=@('-ManagedRoot',$ManagedRoot)}
         $p=[PcDiag.JobProcess]::Start((Join-Path $PSHOME 'pwsh.exe'),[string[]]$argsList)
         $limit=if($name -eq 'history'){45}elseif($name -eq 'processes'){25}else{20}
         $stdoutLimit=20000000

@@ -41,5 +41,5 @@ function Get-ManagedRead([string]$Root,[string]$ReaderSid) {
     $again=Read-DeploymentState $Root $ReaderSid
     $runtimeAgain=Read-RuntimeRecord $Root $ReaderSid
     $ok=$ok -and $again.generation -eq $state.generation -and $again.active -ceq $state.active -and $runtimeAgain.phase -ceq 'running' -and $runtimeAgain.operation -ceq $record.operation -and $runtimeAgain.generation -eq $record.generation -and $runtimeAgain.digest -ceq $record.digest -and $runtimeAgain.processId -eq $record.processId -and $runtimeAgain.startedAt -ceq $record.startedAt -and (Get-ScheduledTask -TaskName (Get-QualificationTaskName $Root) -TaskPath '\').State -eq 'Running'
-    [pscustomobject]@{fresh=[bool]$ok;state=if($ok){'running'}else{'stale_or_mismatched'};generation=$state.generation;digest=$state.active;processId=$record.processId;ageSeconds=[math]::Round($age,2);snapshot=if($ok){$latest}else{$null}}
+    [pscustomobject]@{fresh=[bool]$ok;state=if($ok){'running'}else{'stale_or_mismatched'};generation=$state.generation;digest=$state.active;processId=$record.processId;ageSeconds=[math]::Round($age,2);snapshot=if($ok){$latest}else{$null};status=if($ok){$status}else{$null};failure=if($ok){$failure}else{$null}}
 }

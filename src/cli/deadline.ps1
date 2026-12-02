@@ -15,6 +15,7 @@ function Invoke-ReportWithDeadline([string[]]$providers){
         if($clock.ElapsedMilliseconds -ge ($limit*1000)){throw [TimeoutException]::new('Report deadline expired before launch')}
         $argsList=@('-NoProfile','-NonInteractive','-File',$script:CliEntryPath,'-Mode',$Mode,'-Supervised','-Top',"$Top",'-Hours',"$Hours",'-Minutes',"$Minutes",'-MaxSamples',"$MaxSamples",'-SampleSeconds',"$SampleSeconds")
         if($HardwareType){$argsList+=@('-HardwareType',$HardwareType)}
+        if($ManagedRoot){$argsList+=@('-ManagedRoot',$ManagedRoot)}
         $p=[PcDiag.JobProcess]::Start((Join-Path $PSHOME 'pwsh.exe'),[string[]]$argsList)
         $capture=Read-ProviderOutput $p $clock $limit 25000000 65536
         if($capture.state -eq 'ok' -and $clock.ElapsedMilliseconds -ge ($limit*1000)){$capture=@{state='timeout';error='Report completion exceeded deadline'}}

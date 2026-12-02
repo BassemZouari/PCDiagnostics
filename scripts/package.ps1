@@ -26,12 +26,12 @@ try{
         [ordered]@{path=$name;length=$bytes.Length;sha256=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))}
     })
     $manifest=[ordered]@{
-        schemaVersion=1;packageVersion='0.3.0-rc.4';sourceRevision=$revision;sdkVersion='10.0.404'
+        schemaVersion=1;packageVersion='0.3.0-rc.5';sourceRevision=$revision;sdkVersion='10.0.404'
         upstreamArchiveSha256='29739C4959B01B348FDDAD87664066634BCFD4F46E9BF41E4E916C318BCFDB99'
         files=$manifestFiles
     }
     $payload['manifest.json']=[Text.UTF8Encoding]::new($false).GetBytes(($manifest|ConvertTo-Json -Depth 10 -Compress))
-    $zipPath=Join-Path $out 'PCDiagnostics-0.3.0-rc.4-win-x64.zip'
+    $zipPath=Join-Path $out 'PCDiagnostics-0.3.0-rc.5-win-x64.zip'
     $file=[IO.File]::Open($zipPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
     try{
         $zip=[IO.Compression.ZipArchive]::new($file,[IO.Compression.ZipArchiveMode]::Create,$true)

@@ -5,6 +5,7 @@ function Get-ManagedCollectorVersion([string]$Root,[string]$ReaderSid,[string]$D
     switch($manifest.packageVersion){
         '0.3.0-rc.3' { '0.2.0-dev.3' }
         '0.3.0-rc.4' { '0.2.0-dev.4' }
+        '0.3.0-rc.5' { '0.2.0-dev.4' }
         default { throw 'Package does not support managed handoff' }
     }
 }

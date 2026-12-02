@@ -11,6 +11,11 @@ $modules=($files|ForEach-Object {
 }) -join ([string][char]10+[char]10)
 $entry=$entry.Replace(([string][char]13+[char]10),[string][char]10)
 $bundle=[regex]::Replace($entry,$pattern,[Text.RegularExpressions.MatchEvaluator]{param($m) $modules})
+$managedPattern='(?ms)^\s*# BEGIN MANAGED CONTRACT\r?\n.*?^\s*# END MANAGED CONTRACT'
+if(([regex]::Matches($bundle,$managedPattern)).Count -ne 1){throw 'Managed reader loader marker changed'}
+. (Join-Path $PSScriptRoot 'managed-read-definitions.ps1')
+$managedDefinitions=Get-ManagedReadDefinitions $root
+$bundle=[regex]::Replace($bundle,$managedPattern,[Text.RegularExpressions.MatchEvaluator]{param($m) ([string][char]10+$managedDefinitions)})
 $schemaPattern='(?ms)^\s*# BEGIN PROVIDER SCHEMA\r?\n.*?^\s*# END PROVIDER SCHEMA'
 if(([regex]::Matches($bundle,$schemaPattern)).Count -ne 1){throw 'Provider schema loader marker changed'}
 $schema=([IO.File]::ReadAllText((Join-Path $root 'schemas/provider-v1.schema.json'))|ConvertFrom-Json -AsHashtable -Depth 100)|ConvertTo-Json -Depth 100 -Compress
