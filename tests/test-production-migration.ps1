@@ -53,15 +53,24 @@ $payload=Assert-LegacyPayload $ReaderSid $LegacyManifest $LegacyManifestSha256
 $legacy=Get-LegacyTaskIdentity $ReaderSid
 $oldSample=Get-LegacyFreshSample $ReaderSid ([DateTimeOffset]::UtcNow.AddSeconds(-25))
 Check 'legacy_verified_and_live' ($payload.files -eq 12 -and $legacy.enabled -and $legacy.state -eq 4 -and $oldSample.processId -gt 0)
-if(Test-Path -LiteralPath $root){throw 'Stable root already exists; reconcile instead of overwriting'}
 if(@(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop|Where-Object {$_.TaskName -like 'PCDiagnostics*' -and $_.TaskName -ne 'PCDiagnostics-Collector'}).Count){throw 'Unexpected diagnostic task'}
-New-DeploymentRoot $root $ReaderSid
-$state=Invoke-DeploymentTransaction -Root $root -ReaderSid $ReaderSid -Action Install -ExpectedGeneration 0 -Archive $Archive -Digest $Digest
+if(Test-Path -LiteralPath $root){
+    Assert-ProtectedObject $root $ReaderSid $true
+    $state=Read-DeploymentState $root $ReaderSid
+    $record=Read-RuntimeRecord $root $ReaderSid
+    if($state.generation -ne 1 -or $state.active -cne $Digest -or $state.previous -or -not $record -or $record.phase -cne 'stopped' -or $record.generation -ne 1 -or $record.digest -cne $Digest){throw 'Existing stable store is not the expected stopped stage'}
+    Assert-StoreWorkerAbsent $root
+    foreach($n in 'supervisor.ps1','supervisor.json'){if(Test-Path -LiteralPath (Join-Path $root $n)){throw 'Existing supervisor files; reconcile first'}}
+    $null=Assert-InstalledPayload $root $ReaderSid $Digest
+}else{
+    New-DeploymentRoot $root $ReaderSid
+    $state=Invoke-DeploymentTransaction -Root $root -ReaderSid $ReaderSid -Action Install -ExpectedGeneration 0 -Archive $Archive -Digest $Digest
+    Write-DeploymentFile (Join-Path $root 'legacy-task-before.xml') ([Text.UTF8Encoding]::new($false).GetBytes($legacy.xml))
+    Write-DeploymentFile (Join-Path $root 'legacy-task-before.sddl') ([Text.UTF8Encoding]::new($false).GetBytes($legacy.sddl))
+    $backup=[ordered]@{schemaVersion=1;legacyTaskFingerprint=$legacy.fingerprint;legacyManifestSha256=$LegacyManifestSha256;managedDigest=$Digest;generation=1}
+    Write-DeploymentFile (Join-Path $root 'legacy-rollback.json') ([Text.UTF8Encoding]::new($false).GetBytes(($backup|ConvertTo-Json -Compress)))
+}
 Check 'stable_payload_staged' ($state.generation -eq 1 -and $state.active -ceq $Digest)
-Write-DeploymentFile (Join-Path $root 'legacy-task-before.xml') ([Text.UTF8Encoding]::new($false).GetBytes($legacy.xml))
-Write-DeploymentFile (Join-Path $root 'legacy-task-before.sddl') ([Text.UTF8Encoding]::new($false).GetBytes($legacy.sddl))
-$backup=[ordered]@{schemaVersion=1;legacyTaskFingerprint=$legacy.fingerprint;legacyManifestSha256=$LegacyManifestSha256;managedDigest=$Digest;generation=1}
-Write-DeploymentFile (Join-Path $root 'legacy-rollback.json') ([Text.UTF8Encoding]::new($false).GetBytes(($backup|ConvertTo-Json -Compress)))
 foreach($n in 'legacy-task-before.xml','legacy-task-before.sddl','legacy-rollback.json'){Assert-ProtectedObject (Join-Path $root $n) $ReaderSid}
 $persisted=Read-ManagedJson (Join-Path $root 'legacy-rollback.json')
 Check 'protected_rollback_record_created' ($persisted.schemaVersion -eq 1 -and $persisted.legacyTaskFingerprint -ceq $legacy.fingerprint -and $persisted.legacyManifestSha256 -ceq $LegacyManifestSha256 -and $persisted.managedDigest -ceq $Digest -and $persisted.generation -eq 1)
@@ -71,10 +80,11 @@ try{
     Install-ProtectedRecoverySupervisor $root $ReaderSid 1 $Engine $Bundle $BundleDigest
     $null=Wait-Tick $installedAt 'inactive'
     Check 'stable_supervisor_offline_tick' (@(Find-QualificationTask $root).Count -eq 0)
+    $beforeRuntime=Read-RuntimeRecord $root $ReaderSid
     $blocked=$false
     try{$null=Retry-Lease {Invoke-ManagedHandoff -Root $root -ReaderSid $ReaderSid -Action Start -ExpectedGeneration 1}}
     catch{$blocked=$_.Exception.Message -like '*Legacy collector task must be disabled*'}
-    Check 'actual_enabled_legacy_blocks_start_without_transition' ($blocked -and -not (Read-RuntimeRecord $root $ReaderSid) -and @(Find-QualificationTask $root).Count -eq 0)
+    Check 'actual_enabled_legacy_blocks_start_without_transition' ($blocked -and ((Read-RuntimeRecord $root $ReaderSid|ConvertTo-Json -Compress) -ceq ($beforeRuntime|ConvertTo-Json -Compress)) -and @(Find-QualificationTask $root).Count -eq 0)
     $legacyMutationAttempted=$true
     Disable-VerifiedLegacyCollector $ReaderSid $persisted.legacyTaskFingerprint
     Check 'legacy_quiescent_before_managed_start' (@(Get-CollectorProcesses).Count -eq 0 -and -not (Get-LegacyTaskIdentity $ReaderSid).enabled)

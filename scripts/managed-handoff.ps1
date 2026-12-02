@@ -94,7 +94,6 @@ function Invoke-ManagedHandoff {
             if(-not $state.active -or -not $record -or $record.phase -eq 'stopped'){
                 if(@(Find-QualificationTask $Root).Count -or ($record -and $record.phase -ne 'stopped')){throw 'Unexpected inactive runtime; reconcile manually'}
                 Assert-StoreWorkerAbsent $Root
-    Assert-ProductionStartAllowed $Root $ReaderSid
                 return (Get-ManagedRead $Root $ReaderSid)
             }
             if($record.phase -eq 'running'){

@@ -102,6 +102,18 @@ try{
     $state=Invoke-DeploymentTransaction -Root $Root -ReaderSid $ReaderSid -Action Install -ExpectedGeneration 1 -Archive $Archive2 -Digest $Digest2
     Check 'two_payloads_verified' ($state.generation -eq 2 -and $state.active -ceq $Digest2)
     Check 'offline_reconcile_no_start' (-not (Tx Reconcile 2).fresh -and $script:startCount -eq 0)
+    # Model the staged stable store with an enabled legacy collector outside it.
+    & {
+        function Assert-ProductionStartAllowed {param($Root,$ReaderSid) throw 'Legacy collector task must be disabled'}
+        $script:mockProcesses=@([pscustomobject]@{ExecutablePath='C:\Program Files\PCDiagnostics\PCDiagnostics.Collector.exe'})
+        Check 'offline_with_legacy_worker_reconciles_without_start' (-not (Tx Reconcile 2).fresh -and $script:startCount -eq 0)
+        Set-ManagedPhase $Root $ReaderSid 'stopped' 2 $Digest2 $null 'stopped'
+        $before=Get-FileHash (Join-Path $Root 'runtime.json')
+        Check 'stopped_with_legacy_worker_reconciles_without_start' (-not (Tx Reconcile 2).fresh -and $script:startCount -eq 0)
+        Reject 'legacy_guard_blocks_explicit_start' {Tx Start 2} 'Legacy collector task must be disabled'
+        Check 'rejected_start_preserves_stopped_record' ((Get-FileHash (Join-Path $Root 'runtime.json')).Hash -ceq $before.Hash)
+        $script:mockProcesses=@()
+    }
     $script:mockProcesses=@([pscustomobject]@{ExecutablePath=(Get-ManagedCollectorPath $Root $Digest2)})
     Reject 'offline_orphan_rejected' {Tx Reconcile 2} 'Collector process absence not established'
     $script:mockProcesses=@([pscustomobject]@{ExecutablePath=$null})
