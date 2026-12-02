@@ -55,6 +55,12 @@ try{
     Check 'transitioning_reader_rejects_live_old_worker' (-not (Get-ManagedRead $Root $ReaderSid).fresh)
     $recovered=Tx Recover 3
     Check 'explicit_interruption_recovery' ((Match $recovered 3 $Digest1) -and $recovered.snapshot.startedAt -ne $rolled.snapshot.startedAt)
+    # Interrupted Stop must preserve stopped intent, even with recent running telemetry.
+    Set-ManagedPhase $Root $ReaderSid 'transitioning' 3 $Digest1 $null 'stopped'
+    $recoveredStop=Tx Recover 3
+    Check 'interrupted_stop_does_not_restart' (-not $recoveredStop.fresh -and (Read-RuntimeRecord $Root $ReaderSid).phase -eq 'stopped' -and @(Find-QualificationTask $Root).Count -eq 0)
+    $restarted=Tx Start 3
+    Check 'restart_from_stopped_runtime' (Match $restarted 3 $Digest1)
     $stopped=Tx Stop 3
     Check 'stopped_reader_rejects_recent_snapshot' (-not $stopped.fresh)
     Assert-NoTask

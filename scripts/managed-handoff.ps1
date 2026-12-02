@@ -17,9 +17,9 @@ function Write-ManagedControlRecord([string]$Root,[string]$ReaderSid,[string]$Na
     Assert-ProtectedObject $temp $ReaderSid
     [IO.File]::Move($temp,$path,$true)
 }
-function Set-ManagedPhase([string]$Root,[string]$ReaderSid,[string]$Phase,[long]$Generation,[string]$Digest,$Sample) {
+function Set-ManagedPhase([string]$Root,[string]$ReaderSid,[string]$Phase,[long]$Generation,[string]$Digest,$Sample,[ValidateSet('running','stopped')][string]$Intent='running') {
     $record=[ordered]@{
-        schemaVersion=1;phase=$Phase;generation=$Generation;operation=[guid]::NewGuid().ToString('N')
+        schemaVersion=1;phase=$Phase;intent=$Intent;generation=$Generation;operation=[guid]::NewGuid().ToString('N')
         digest=$Digest;processId=if($Sample){$Sample.processId}else{$null}
         startedAt=if($Sample){$Sample.startedAt}else{$null}
     }
@@ -37,6 +37,7 @@ function Remove-ManagedWorker([string]$Root,[string]$ReaderSid,[string]$Digest) 
     if($tasks.Count -gt 1){throw 'Ambiguous qualification task'}
     if($tasks.Count -eq 1){
         Stop-QualificationTask $Root $Digest $ReaderSid
+        $null=Assert-QualificationTask $Root $Digest $ReaderSid
         Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false -ErrorAction Stop
     }
     if(@(Find-QualificationTask $Root).Count -or @(Get-ManagedProcesses $exe).Count){throw 'Managed worker removal unconfirmed'}
@@ -50,16 +51,10 @@ function Start-ManagedWorker([string]$Root,[string]$ReaderSid,[string]$Digest) {
     if(-not (Test-Path -LiteralPath $data)){[IO.Directory]::CreateDirectory($data)|Out-Null}
     Assert-ProtectedObject $data $ReaderSid
     foreach($item in Get-ChildItem -LiteralPath $data -Force -Recurse){Assert-ProtectedObject $item.FullName $ReaderSid}
-    $action=New-ScheduledTaskAction -Execute $exe -Argument '--managed' -WorkingDirectory (Split-Path $exe)
-    $principal=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-    $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
     $registered=$false;$secured=$false
     try{
-        Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Principal $principal -Settings $settings -Description 'Disposable PCDiagnostics managed handoff qualification' -ErrorAction Stop|Out-Null
+        Register-ProtectedQualificationTask $Root $Digest $ReaderSid
         $registered=$true
-        $svc=New-Object -ComObject 'Schedule.Service';$svc.Connect()
-        $task=$svc.GetFolder('\').GetTask($name)
-        $task.SetSecurityDescriptor("O:BAG:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;$ReaderSid)",0x10)
         $null=Assert-QualificationTask $Root $Digest $ReaderSid
         $secured=$true
         $started=[DateTimeOffset]::UtcNow
@@ -69,8 +64,7 @@ function Start-ManagedWorker([string]$Root,[string]$ReaderSid,[string]$Digest) {
         $cause=$_
         if($registered){
             if($secured){Remove-ManagedWorker $Root $ReaderSid $Digest}
-            elseif(-not @(Get-ManagedProcesses $exe).Count){Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false -ErrorAction Stop}
-            else{throw 'Unsecured task process exists; reconcile'}
+            else{throw 'Task validation failed; retained for reconciliation'}
         }
         throw $cause
     }
@@ -106,6 +100,10 @@ function Invoke-ManagedHandoff {
                 Remove-ManagedWorker $Root $ReaderSid $matches[0]
             }
             foreach($id in $known){if(@(Get-ManagedProcesses (Get-ManagedCollectorPath $Root $id)).Count){throw 'Unmanaged worker exists; manual reconciliation required'}}
+            if($record.intent -eq 'stopped'){
+                Set-ManagedPhase $Root $ReaderSid 'stopped' $state.generation $oldDigest $null 'stopped'
+                return (Get-ManagedRead $Root $ReaderSid)
+            }
             $sample=Start-ManagedWorker $Root $ReaderSid $oldDigest
             Set-ManagedPhase $Root $ReaderSid 'running' $state.generation $oldDigest $sample
             return (Get-ManagedRead $Root $ReaderSid)
@@ -121,9 +119,9 @@ function Invoke-ManagedHandoff {
         if(-not $record -or $record.phase -ne 'running' -or $record.generation -ne $state.generation -or $record.digest -cne $oldDigest){throw 'Running runtime identity mismatch'}
         $null=Assert-QualificationTask $Root $oldDigest $ReaderSid
         if($Action -eq 'Stop'){
-            Set-ManagedPhase $Root $ReaderSid 'transitioning' $state.generation $oldDigest $null
+            Set-ManagedPhase $Root $ReaderSid 'transitioning' $state.generation $oldDigest $null 'stopped'
             Remove-ManagedWorker $Root $ReaderSid $oldDigest
-            Set-ManagedPhase $Root $ReaderSid 'stopped' $state.generation $oldDigest $null
+            Set-ManagedPhase $Root $ReaderSid 'stopped' $state.generation $oldDigest $null 'stopped'
             return (Get-ManagedRead $Root $ReaderSid)
         }
         if($state.generation -eq [long]::MaxValue){throw 'Deployment generation exhausted'}

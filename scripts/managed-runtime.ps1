@@ -8,20 +8,39 @@ function Get-ManagedCollectorPath([string]$Root,[string]$Digest) {
     Assert-Digest $Digest
     Join-Path (Assert-DeploymentRootName $Root) ('payloads/'+$Digest+'/collector/PCDiagnostics.Collector.exe')
 }
+function Register-ProtectedQualificationTask([string]$Root,[string]$Digest,[string]$ReaderSid) {
+    Assert-DeploymentAdministrator
+    $name=Get-QualificationTaskName $Root
+    $exe=Get-ManagedCollectorPath $Root $Digest
+    $sid=[Security.Principal.SecurityIdentifier]::new($ReaderSid)
+    if($sid.Value -notmatch '^S-1-5-21-(?:\d+-){3}\d+$'){throw 'Expected ordinary account SID'}
+    $svc=New-Object -ComObject 'Schedule.Service';$svc.Connect()
+    $definition=$svc.NewTask(0)
+    $definition.RegistrationInfo.Description='Disposable PCDiagnostics demand-only qualification'
+    $definition.Principal.UserId='SYSTEM';$definition.Principal.LogonType=5;$definition.Principal.RunLevel=1
+    $definition.Settings.AllowDemandStart=$true;$definition.Settings.Enabled=$true
+    $definition.Settings.DisallowStartIfOnBatteries=$false;$definition.Settings.StopIfGoingOnBatteries=$false
+    $definition.Settings.ExecutionTimeLimit='PT2M';$definition.Settings.MultipleInstances=2
+    $definition.Settings.StartWhenAvailable=$false
+    $action=$definition.Actions.Create(0);$action.Path=$exe;$action.Arguments='--managed';$action.WorkingDirectory=Split-Path $exe
+    $sddl="O:BAG:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;$ReaderSid)"
+    # TASK_CREATE | TASK_DONT_ADD_PRINCIPAL_ACE. No existing task is overwritten.
+    $null=$svc.GetFolder('\').RegisterTaskDefinition($name,$definition,0x12,'SYSTEM',$null,5,$sddl)
+}
 function Assert-QualificationTask([string]$Root,[string]$Digest,[string]$ReaderSid) {
     $name=Get-QualificationTaskName $Root
     $exe=Get-ManagedCollectorPath $Root $Digest
     $t=Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction Stop
-    if(@($t.Actions).Count -ne 1 -or $t.Actions.Execute -cne $exe -or $t.Actions.Arguments -cne '--managed' -or $t.Actions.WorkingDirectory -cne (Split-Path $exe) -or $t.Principal.UserId -notin 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM' -or $t.Principal.LogonType.ToString() -ne 'ServiceAccount' -or @($t.Triggers|Where-Object {$_}).Count -ne 0 -or $t.Settings.ExecutionTimeLimit -ne 'PT2M' -or $t.Settings.MultipleInstances.ToString() -ne 'IgnoreNew'){throw 'Unexpected qualification task configuration'}
+    if(@($t.Actions).Count -ne 1 -or $t.Actions.Execute -cne $exe -or $t.Actions.Arguments -cne '--managed' -or $t.Actions.WorkingDirectory -cne (Split-Path $exe) -or $t.Principal.UserId -notin 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM' -or $t.Principal.LogonType.ToString() -ne 'ServiceAccount' -or [int]$t.Principal.RunLevel -ne 1 -or -not $t.Settings.AllowDemandStart -or $t.Settings.DisallowStartIfOnBatteries -or $t.Settings.StopIfGoingOnBatteries -or $t.Settings.RestartCount -ne 0 -or $t.Settings.StartWhenAvailable -or @($t.Triggers|Where-Object {$_}).Count -ne 0 -or $t.Settings.ExecutionTimeLimit -ne 'PT2M' -or $t.Settings.MultipleInstances.ToString() -ne 'IgnoreNew'){throw 'Unexpected qualification task configuration'}
     $svc=New-Object -ComObject 'Schedule.Service'
     $svc.Connect()
     $registered=$svc.GetFolder('\').GetTask($name)
     $d=[Security.AccessControl.RawSecurityDescriptor]::new($registered.GetSecurityDescriptor(7))
-    if($d.Owner.Value -ne 'S-1-5-32-544' -or $d.DiscretionaryAcl.Count -ne 3){throw 'Unexpected task owner or ACL'}
+    if($d.Owner.Value -ne 'S-1-5-32-544' -or -not ($d.ControlFlags -band [Security.AccessControl.ControlFlags]::DiscretionaryAclProtected) -or $d.DiscretionaryAcl.Count -ne 3){throw 'Unexpected task owner or ACL'}
     foreach($sid in 'S-1-5-32-544','S-1-5-18',$ReaderSid){
         $ace=@($d.DiscretionaryAcl|Where-Object {$_.SecurityIdentifier.Value -eq $sid})
         $mask=if($sid -eq $ReaderSid){1179785}else{2032127}
-        if($ace.Count -ne 1 -or $ace[0].AceType.ToString() -ne 'AccessAllowed' -or $ace[0].AccessMask -ne $mask){throw 'Unexpected task rights'}
+        if($ace.Count -ne 1 -or $ace[0].AceType.ToString() -ne 'AccessAllowed' -or $ace[0].AceFlags.ToString() -ne 'None' -or $ace[0].AccessMask -ne $mask){throw 'Unexpected task rights'}
     }
     $t
 }
@@ -97,18 +116,12 @@ function Invoke-ManagedQualification([string]$Root,[string]$ReaderSid,[long]$Exp
         if(-not (Test-Path -LiteralPath $data)){[IO.Directory]::CreateDirectory($data)|Out-Null}
         Assert-ProtectedObject $data $ReaderSid
         foreach($item in Get-ChildItem -LiteralPath $data -Force -Recurse){Assert-ProtectedObject $item.FullName $ReaderSid}
-        $action=New-ScheduledTaskAction -Execute $exe -Argument '--managed' -WorkingDirectory (Split-Path $exe)
-        $principal=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-        $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
         $registered=$false;$secured=$false
         $checks=[Collections.Generic.List[object]]::new()
         function Record([string]$test,[bool]$pass){$checks.Add([pscustomobject]@{test=$test;pass=$pass});if(-not $pass){throw ('Managed qualification failed: '+$test)}}
         try{
-            Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Principal $principal -Settings $settings -Description 'Disposable PCDiagnostics demand-only qualification'|Out-Null
+            Register-ProtectedQualificationTask $Root $digest $ReaderSid
             $registered=$true
-            $svc=New-Object -ComObject 'Schedule.Service';$svc.Connect()
-            $task=$svc.GetFolder('\').GetTask($name)
-            $task.SetSecurityDescriptor("O:BAG:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;$ReaderSid)",0x10)
             $null=Assert-QualificationTask $Root $digest $ReaderSid
             $secured=$true
             Record 'fixed_demand_task_and_acl' $true
@@ -160,7 +173,7 @@ function Invoke-ManagedQualification([string]$Root,[string]$ReaderSid,[long]$Exp
             if($registered){
                 # Before first start, failed ACL setup is safe to unregister; after start, require confirmed stop.
                 if($secured){Stop-QualificationTask $Root $digest $ReaderSid}
-                elseif(@(Get-ManagedProcesses $exe).Count){throw 'Unsecured task process exists; reconcile'}
+                else{throw 'Task validation failed; retained for reconciliation'}
                 Unregister-ScheduledTask -TaskName $name -TaskPath '\' -Confirm:$false
             }
         }
