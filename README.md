@@ -2,12 +2,13 @@
 
 Read-only, AI-accessible Windows workstation diagnostics. A fixed-function privileged .NET collector exposes hardware readings to ordinary-user PowerShell clients. Native Windows and NVIDIA providers add operating-system, process, storage and network diagnostics.
 
-**Private development baseline v0.2.0. Not a public release or general-purpose installer.** Existing machine deployment is separate from this source tree. No supported new-machine installer yet.
+**Private development candidate v0.3.0-dev.1. Not a public release or general-purpose installer.** Existing machine deployment is separate from this source tree. No supported new-machine installer yet.
 
 ## Structure
 - src/collector: .NET 10 fixed-function collector and protected lower-level reader (collector v0.1.0).
-- src/cli: unified PowerShell 7 CLI (v0.2.0).
-- tests: synthetic CLI contract tests; opt-in live qualification for the original hardware profile.
+- src/cli: modular unified PowerShell 7 CLI (v0.3.0-dev.1), with a deterministic standalone bundle.
+- schemas: versioned diagnostic-envelope and collector-snapshot JSON contracts.
+- tests: synthetic CLI contract and schema/build tests; opt-in live qualification for the original hardware profile.
 - scripts: pinned dependency acquisition, build and test commands.
 - docs: architecture, limitations and release gates.
 
@@ -33,3 +34,5 @@ Hardware modes expect the protected collector installed under C:\Program Files\P
 No arbitrary privileged commands, network listener or automatic repairs. The collector and its dependencies must be protected by administrator-controlled ACLs; never schedule a binary in a writable Git checkout. Do not commit machine telemetry, task descriptors, user-specific receipts, credentials, downloaded dependencies or diagnostic logs. Build outputs and test evidence are ignored. See SECURITY.md and docs/architecture.md.
 
 Project licensing is deliberately pending review before any public publication or redistributable package; see docs/dependencies.md.
+
+The build creates artifacts/cli/pcdiag.ps1. Run the modular source for development or the generated standalone CLI for qualification. Do not copy it into the protected collector directory. The installed v0.2.0 remains separate.

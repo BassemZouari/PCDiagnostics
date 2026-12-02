@@ -1,0 +1,21 @@
+# Build the standalone CLI deterministically from the modular source.
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot
+$src=Join-Path $root 'src/cli'
+$entry=[IO.File]::ReadAllText((Join-Path $src 'pcdiag.ps1'))
+$pattern='(?ms)^# BEGIN MODULES\r?\n.*?^# END MODULES'
+if(([regex]::Matches($entry,$pattern)).Count -ne 1){throw 'Module loader marker changed'}
+$files=@('providers/hardware.ps1','providers/windows.ps1','providers/gpu.ps1','providers/processes.ps1','providers/nvme.ps1','runtime.ps1')
+$modules=($files|ForEach-Object {
+    [IO.File]::ReadAllText((Join-Path $src $_)).Replace(([string][char]13+[char]10),[string][char]10).TrimEnd()
+}) -join ([string][char]10+[char]10)
+$entry=$entry.Replace(([string][char]13+[char]10),[string][char]10)
+$bundle=[regex]::Replace($entry,$pattern,[Text.RegularExpressions.MatchEvaluator]{param($m) $modules})
+$dest=Join-Path $root 'artifacts/cli'
+New-Item -ItemType Directory -Force $dest|Out-Null
+$out=Join-Path $dest 'pcdiag.ps1'
+$tokens=$null;$errors=$null
+[void][System.Management.Automation.Language.Parser]::ParseInput($bundle,[ref]$tokens,[ref]$errors)
+if($errors.Count){throw ($errors|Out-String)}
+[IO.File]::WriteAllText($out,$bundle,[Text.UTF8Encoding]::new($false))
+Get-FileHash -LiteralPath $out -Algorithm SHA256|Select-Object Hash,Path

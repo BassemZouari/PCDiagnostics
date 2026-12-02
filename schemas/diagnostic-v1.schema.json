@@ -1,0 +1,187 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PCDiagnostics diagnostic envelope v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "version",
+    "mode",
+    "startedAt",
+    "completedAt",
+    "state",
+    "readOnly",
+    "sections",
+    "findings",
+    "limitations"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[A-Za-z0-9.-]+)?$"
+    },
+    "mode": {
+      "enum": [
+        "status",
+        "cpu",
+        "memory",
+        "gpu",
+        "storage",
+        "network",
+        "processes",
+        "events",
+        "sensors",
+        "history",
+        "diagnose",
+        "throttling",
+        "smart"
+      ]
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "completedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "state": {
+      "enum": [
+        "ok",
+        "partial",
+        "error"
+      ]
+    },
+    "readOnly": {
+      "const": true
+    },
+    "sections": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "enum": [
+          "hardware",
+          "os",
+          "gpu",
+          "storage",
+          "network",
+          "processes",
+          "events",
+          "history",
+          "limits",
+          "smart"
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/section"
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "warning"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "limitations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "$defs": {
+    "section": {
+      "type": "object",
+      "required": [
+        "state",
+        "elapsedMs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "ok",
+            "partial",
+            "stale",
+            "error",
+            "timeout"
+          ]
+        },
+        "elapsedMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "data": {
+          "type": "object"
+        },
+        "error": {
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "state": {
+              "enum": [
+                "ok",
+                "partial",
+                "stale"
+              ]
+            }
+          },
+          "required": [
+            "data"
+          ],
+          "not": {
+            "required": [
+              "error"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "state": {
+              "enum": [
+                "error",
+                "timeout"
+              ]
+            }
+          },
+          "required": [
+            "error"
+          ],
+          "not": {
+            "required": [
+              "data"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

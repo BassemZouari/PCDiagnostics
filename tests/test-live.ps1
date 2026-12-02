@@ -1,6 +1,7 @@
 $ErrorActionPreference='Stop'
-$src=Join-Path (Split-Path $PSScriptRoot) 'src\cli\pcdiag.ps1'
-$outDir=Join-Path (Split-Path $PSScriptRoot) 'artifacts\unified-cli-0.2.0-live-tests'
+$schema=Join-Path (Split-Path $PSScriptRoot) 'schemas/diagnostic-v1.schema.json'
+$src=Join-Path (Split-Path $PSScriptRoot) 'artifacts\cli\pcdiag.ps1'
+$outDir=Join-Path (Split-Path $PSScriptRoot) 'artifacts\unified-cli-live-tests'
 if(Test-Path $outDir){throw 'Existing test evidence; reconcile'}
 New-Item -ItemType Directory $outDir|Out-Null
 $cases=@(
@@ -20,11 +21,12 @@ $results=@(foreach($c in $cases){
     $mode=$c.mode;$clock=[Diagnostics.Stopwatch]::StartNew()
     $raw=& $src $mode -Top 5 -Hours 1 -Minutes 10 -MaxSamples 100 -SampleSeconds 1
     $code=$LASTEXITCODE
+    $schemaOk=[bool]($raw|Test-Json -SchemaFile $schema -ErrorAction Stop)
     $json=$raw|ConvertFrom-Json -DateKind String
     # Retain only concise qualification evidence, not detailed process names or logs.
     $actual=@($json.sections.PSObject.Properties.Name)
     $stateRows=@($json.sections.PSObject.Properties|ForEach-Object {[pscustomobject]@{name=$_.Name;state=$_.Value.state;ms=$_.Value.elapsedMs;error=$_.Value.error;providerErrors=$_.Value.data.errors}})
-    $basic=($json.schemaVersion -eq 1 -and $json.mode -eq $mode -and $json.readOnly -eq $true -and @($actual|Where-Object {$_ -notin $c.expected}).Count -eq 0 -and $actual.Count -eq $c.expected.Count -and $code -in 0,2 -and @($stateRows|Where-Object state -in 'error','timeout','stale').Count -eq 0)
+    $basic=($schemaOk -and $json.schemaVersion -eq 1 -and $json.mode -eq $mode -and $json.readOnly -eq $true -and @($actual|Where-Object {$_ -notin $c.expected}).Count -eq 0 -and $actual.Count -eq $c.expected.Count -and $code -in 0,2 -and @($stateRows|Where-Object state -in 'error','timeout','stale').Count -eq 0)
     $specific=$true
     if($actual -contains 'hardware'){$specific=$specific -and $json.sections.hardware.data.fresh -and $json.sections.hardware.data.count -gt 0}
     if($actual -contains 'os'){$specific=$specific -and $null -ne $json.sections.os.data.metrics.cpuPercent -and $json.sections.os.data.metrics.commitLimitBytes -gt 0}

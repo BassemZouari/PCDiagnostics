@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Collector snapshot v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "collectorVersion",
+    "timestamp",
+    "processId",
+    "startedAt",
+    "sequence",
+    "intervalSeconds",
+    "quality",
+    "storageUpdatedAt",
+    "sampleDurationMilliseconds",
+    "workingSetMiB",
+    "totalCpuMilliseconds",
+    "sensors"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "collectorVersion": {
+      "type": "string"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "processId": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "intervalSeconds": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "quality": {
+      "enum": [
+        "cpu_available",
+        "partial"
+      ]
+    },
+    "storageUpdatedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "sampleDurationMilliseconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "workingSetMiB": {
+      "type": "number",
+      "minimum": 0
+    },
+    "totalCpuMilliseconds": {
+      "type": "number",
+      "minimum": 0
+    },
+    "sensors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "hardware",
+          "hardwareType",
+          "id",
+          "name",
+          "type",
+          "value",
+          "status"
+        ],
+        "properties": {
+          "hardware": {
+            "type": "string"
+          },
+          "hardwareType": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "reported",
+              "unavailable",
+              "suspect_zero"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "unavailable"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "value": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "value": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,6 +1,7 @@
 $ErrorActionPreference='Stop'
-$source=Join-Path (Split-Path $PSScriptRoot) 'src\cli\pcdiag.ps1'
-$base=Join-Path (Split-Path $PSScriptRoot) 'artifacts\unified-cli-0.2.0-extended-tests'
+$schema=Join-Path (Split-Path $PSScriptRoot) 'schemas/diagnostic-v1.schema.json'
+$source=Join-Path (Split-Path $PSScriptRoot) 'artifacts\cli\pcdiag.ps1'
+$base=Join-Path (Split-Path $PSScriptRoot) 'artifacts\unified-cli-extended-tests'
 if(Test-Path $base){throw 'Existing test evidence; reconcile'}
 New-Item -ItemType Directory $base|Out-Null
 $code=[IO.File]::ReadAllText($source)
@@ -30,11 +31,11 @@ $cases=@(
 )
 $results=@(foreach($c in $cases){
     $env:PCDIAG_EXTENDED_CASE=$c.name
-    $raw=& $fixture $c.mode;$exit=$LASTEXITCODE;$r=$raw|ConvertFrom-Json
+    $raw=& $fixture $c.mode;$exit=$LASTEXITCODE;$schemaOk=[bool]($raw|Test-Json -SchemaFile $schema -ErrorAction Stop);$r=$raw|ConvertFrom-Json
     $state=$r.sections.($c.provider).state
     $findings=@($r.findings|ForEach-Object code)
     $found=if($c.finding){$findings -contains $c.finding}else{$findings.Count -eq 0}
-    [pscustomobject]@{test=$c.name;pass=[bool]($exit -eq $c.exit -and $state -eq $c.state -and $found);state=$state;exit=$exit;findings=$findings}
+    [pscustomobject]@{test=$c.name;pass=[bool]($schemaOk -and $exit -eq $c.exit -and $state -eq $c.state -and $found);state=$state;exit=$exit;findings=$findings}
 })
 Remove-Item Env:PCDIAG_EXTENDED_CASE -ErrorAction SilentlyContinue
 # Check the actual unsigned 128-bit decoder against zero, 2^64 and 2^128-1.

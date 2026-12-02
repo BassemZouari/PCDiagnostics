@@ -1,7 +1,8 @@
 # Synthetic provider faults exercise exact orchestration code, not privileged telemetry files.
 $ErrorActionPreference='Stop'
-$source=Join-Path (Split-Path $PSScriptRoot) 'src\cli\pcdiag.ps1'
-$base=Join-Path (Split-Path $PSScriptRoot) 'artifacts\unified-cli-0.2.0-contract-tests'
+$schema=Join-Path (Split-Path $PSScriptRoot) 'schemas/diagnostic-v1.schema.json'
+$source=Join-Path (Split-Path $PSScriptRoot) 'artifacts\cli\pcdiag.ps1'
+$base=Join-Path (Split-Path $PSScriptRoot) 'artifacts\unified-cli-contract-tests'
 if(Test-Path $base){throw 'Existing fixture; reconcile'}
 New-Item -ItemType Directory $base|Out-Null
 $code=[IO.File]::ReadAllText($source)
@@ -18,6 +19,8 @@ if($Worker){
         }
         'timeout' {if($Worker -eq 'hardware'){Start-Sleep -Seconds 30;exit 0}}
         'malformed' {if($Worker -eq 'hardware'){'not-json';exit 0}}
+        'bad_envelope' {if($Worker -eq 'hardware'){'{"ok":true}';exit 0}}
+        'bad_contract' {if($Worker -eq 'hardware'){'{"ok":true,"data":{"fresh":"true","quality":"cpu_available","availableSensors":1}}';exit 0}}
         'workererror' {if($Worker -eq 'hardware'){'{"ok":false,"error":"synthetic"}';exit 1}}
     }
     '{"ok":true,"data":{"complete":true,"metrics":{}}}';exit 0
@@ -33,6 +36,8 @@ $cases=@(
     @{name='partial';mode='sensors';state='partial';exit=2},
     @{name='timeout';mode='status';state='timeout';exit=2},
     @{name='malformed';mode='sensors';state='error';exit=1},
+    @{name='bad_envelope';mode='sensors';state='error';exit=1},
+    @{name='bad_contract';mode='sensors';state='error';exit=1},
     @{name='workererror';mode='status';state='error';exit=2}
 )
 $results=@(foreach($c in $cases){
@@ -40,8 +45,9 @@ $results=@(foreach($c in $cases){
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $raw=& $fixture $c.mode
     $exit=$LASTEXITCODE
+    $schemaOk=[bool]($raw|Test-Json -SchemaFile $schema -ErrorAction Stop)
     $j=$raw|ConvertFrom-Json
-    $ok=$j.sections.hardware.state -eq $c.state -and $exit -eq $c.exit
+    $ok=$schemaOk -and $j.sections.hardware.state -eq $c.state -and $exit -eq $c.exit
     if($c.mode -eq 'status'){$ok=$ok -and $j.sections.os.state -eq 'ok'}
     if($c.name -eq 'timeout'){$ok=$ok -and $clock.Elapsed.TotalSeconds -lt 12}
     [pscustomobject]@{test=$c.name;pass=[bool]$ok;state=$j.sections.hardware.state;exit=$exit;elapsedMs=$clock.ElapsedMilliseconds}

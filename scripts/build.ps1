@@ -11,4 +11,5 @@ try {
     & $Dotnet build $project -c Release -o $output --disable-build-servers "-p:RestoreConfigFile=$config"
     if($LASTEXITCODE -ne 0){throw 'Build failed'}
     Copy-Item (Join-Path $root 'src/collector/pcdiag.ps1') (Join-Path $output 'pcdiag.ps1')
+    & (Join-Path $PSScriptRoot 'build-cli.ps1')
 }finally{Pop-Location}
