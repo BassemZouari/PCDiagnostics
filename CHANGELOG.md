@@ -3,7 +3,7 @@
 ## Unreleased - RC5 lifecycle preparation
 - Add idempotent reconciliation for a confirmed absent managed worker, preserving stopped/offline intent.
 - Add digest-specific resumable physical retirement of fully inactive verified payloads, preserving data and control records.
-- Add ordinary-user lifecycle contract fixtures; privileged runtime qualification pending.
+- Qualify 32 ordinary-user lifecycle contracts and 25 privileged recovery/retirement checks against RC3/RC4 payloads; automatic scheduling remains pending.
 
 ## 0.3.0-rc.4 - managed handoff candidate
 - Add managed generation-aware reader, deployment lease and transition records.

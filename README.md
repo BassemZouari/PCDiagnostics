@@ -50,4 +50,4 @@ Managed runtime qualification: docs/managed-runtime.md. Dedicated demand-only ta
 
 Managed handoff candidate: docs/managed-handoff.md. Qualification only; runtime acceptance remains required.
 
-Unreleased lifecycle preparation: docs/recovery-and-retirement.md. Reconciliation and selected inactive payload retirement; synthetic acceptance only, privileged qualification pending.
+Unreleased lifecycle preparation: docs/recovery-and-retirement.md. Reconciliation and selected inactive payload retirement; 32 synthetic and 25 privileged checks passed; automatic scheduling and production migration remain pending.
