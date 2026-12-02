@@ -1,8 +1,8 @@
 $ErrorActionPreference='Stop'
 $schema=Join-Path (Split-Path $PSScriptRoot) 'schemas/diagnostic-v1.schema.json'
-$source=Join-Path (Split-Path $PSScriptRoot) 'artifacts\cli\pcdiag.ps1'
-$base=Join-Path (Split-Path $PSScriptRoot) 'artifacts\unified-cli-extended-tests'
-if(Test-Path $base){throw 'Existing test evidence; reconcile'}
+$source=Join-Path (Split-Path $PSScriptRoot) 'artifacts/cli/pcdiag.ps1'
+$base=Join-Path (Split-Path $PSScriptRoot) 'artifacts/unified-cli-extended-tests'
+if(Test-Path $base){throw 'Existing fixture; reconcile'}
 New-Item -ItemType Directory $base|Out-Null
 $code=[IO.File]::ReadAllText($source)
 $marker='if($Worker){'
@@ -10,14 +10,14 @@ if(([regex]::Matches($code,[regex]::Escape($marker))).Count -ne 1){throw 'Fixtur
 $body=@'
 if($Worker){
     switch($Worker){
-        'hardware' { '{"ok":true,"data":{"fresh":true,"quality":"cpu_available","storageFresh":true,"availableSensors":1,"sensors":[]}}';exit 0 }
+        'hardware' { '{"ok":true,"data":{"source":"Synthetic","timestamp":"2026-01-01T00:00:00Z","fresh":true,"storageFresh":true,"quality":"cpu_available","ageSeconds":0,"availableSensors":1,"count":1,"sensors":[{"hardware":"Synthetic","hardwareType":"Cpu","id":"/fixture/0","name":"CPU Package","type":"Temperature","value":42,"status":"reported"}]}}';exit 0 }
         'limits' {
-            if($env:PCDIAG_EXTENDED_CASE -eq 'limit_observed'){'{"ok":true,"data":{"complete":true,"assessment":"windows_limit_observed"}}';exit 0}
-            '{"ok":true,"data":{"complete":false,"assessment":"inconclusive"}}';exit 0
+            if($env:PCDIAG_EXTENDED_CASE -eq 'limit_observed'){'{"ok":true,"data":{"source":"Synthetic","timestamp":"2026-01-01T00:00:00Z","complete":true,"logicalProcessorsExpected":1,"logicalProcessorsObserved":1,"validLimitRows":1,"nonzeroFlagCount":1,"reducedLimitCount":1,"assessment":"windows_limit_observed","processors":[{"logicalProcessor":"0,0","flags":1,"limitPercent":80,"actualFrequencyMHz":2000,"performancePercent":80,"utilityPercent":100}],"firmwareLimitEvents":[],"firmwareLimitEventCount":0,"eventWindowHours":24,"errors":[]}}';exit 0}
+            '{"ok":true,"data":{"source":"Synthetic","timestamp":"2026-01-01T00:00:00Z","complete":false,"logicalProcessorsExpected":1,"logicalProcessorsObserved":0,"validLimitRows":0,"nonzeroFlagCount":0,"reducedLimitCount":0,"assessment":"inconclusive","processors":[],"firmwareLimitEvents":[],"firmwareLimitEventCount":0,"eventWindowHours":24,"errors":["Synthetic missing limits"]}}';exit 0
         }
         'smart' {
-            if($env:PCDIAG_EXTENDED_CASE -eq 'smart_unresolved'){'{"ok":true,"data":{"complete":false,"disks":[{"health":{"criticalWarning":0,"mediaErrors":"0","errorLogEntryCount":"42"},"errorLog":{"coverage":"empty_despite_lifetime_errors"}}]}}';exit 0}
-            '{"ok":true,"data":{"complete":true,"disks":[{"health":{"criticalWarning":1,"mediaErrors":"2","errorLogEntryCount":"2"},"errorLog":{"coverage":"bounded_entries_returned"}}]}}';exit 0
+            if($env:PCDIAG_EXTENDED_CASE -eq 'smart_unresolved'){'{"ok":true,"data":{"source":"Synthetic","timestamp":"2026-01-01T00:00:00Z","complete":false,"disks":[{"disk":0,"model":"Synthetic","health":{"criticalWarning":0,"temperatureC":40,"availableSparePercent":100,"spareThresholdPercent":10,"percentageUsed":5,"mediaErrors":"0","errorLogEntryCount":"42","powerOnHours":"100","unsafeShutdowns":"0"},"errorLog":{"coverage":"empty_despite_lifetime_errors","entries":[],"maxEntriesRequested":8,"populatedEntries":0},"errors":[]}]}}';exit 0}
+            '{"ok":true,"data":{"source":"Synthetic","timestamp":"2026-01-01T00:00:00Z","complete":true,"disks":[{"disk":0,"model":"Synthetic","health":{"criticalWarning":1,"temperatureC":40,"availableSparePercent":100,"spareThresholdPercent":10,"percentageUsed":5,"mediaErrors":"2","errorLogEntryCount":"2","powerOnHours":"100","unsafeShutdowns":"0"},"errorLog":{"coverage":"bounded_entries_returned","entries":[{}],"maxEntriesRequested":8,"populatedEntries":1},"errors":[]}]}}';exit 0
         }
     }
 '@
@@ -29,15 +29,16 @@ $cases=@(
     @{name='smart_unresolved';mode='smart';provider='smart';state='partial';exit=2;finding='nvme_error_log_unresolved'},
     @{name='smart_warning';mode='smart';provider='smart';state='ok';exit=0;finding='nvme_health_warning'}
 )
-$results=@(foreach($c in $cases){
-    $env:PCDIAG_EXTENDED_CASE=$c.name
-    $raw=& $fixture $c.mode;$exit=$LASTEXITCODE;$schemaOk=[bool]($raw|Test-Json -SchemaFile $schema -ErrorAction Stop);$r=$raw|ConvertFrom-Json
-    $state=$r.sections.($c.provider).state
-    $findings=@($r.findings|ForEach-Object code)
-    $found=if($c.finding){$findings -contains $c.finding}else{$findings.Count -eq 0}
-    [pscustomobject]@{test=$c.name;pass=[bool]($schemaOk -and $exit -eq $c.exit -and $state -eq $c.state -and $found);state=$state;exit=$exit;findings=$findings}
-})
-Remove-Item Env:PCDIAG_EXTENDED_CASE -ErrorAction SilentlyContinue
+try{
+    $results=@(foreach($c in $cases){
+        $env:PCDIAG_EXTENDED_CASE=$c.name
+        $raw=& $fixture $c.mode;$exit=$LASTEXITCODE;$schemaOk=[bool]($raw|Test-Json -SchemaFile $schema -ErrorAction Stop);$r=$raw|ConvertFrom-Json
+        $state=$r.sections.($c.provider).state
+        $findings=@($r.findings|ForEach-Object code)
+        $found=if($c.finding){$findings -contains $c.finding}else{$findings.Count -eq 0}
+        [pscustomobject]@{test=$c.name;pass=[bool]($schemaOk -and $exit -eq $c.exit -and $state -eq $c.state -and $found);state=$state;exit=$exit;findings=$findings}
+    })
+}finally{Remove-Item Env:PCDIAG_EXTENDED_CASE -ErrorAction SilentlyContinue}
 # Check the actual unsigned 128-bit decoder against zero, 2^64 and 2^128-1.
 $tokens=$null;$errors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile($source,[ref]$tokens,[ref]$errors)

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0-dev.2 — runtime hardening candidate
+- Bound stdout and stderr capture incrementally, with worker deadlines and owned process-tree cleanup.
+- Validate ten provider-specific response contracts from a shared source/bundle schema.
+- Exercise malformed counts, oversized streams, exact limits, Unicode and disposable child-process timeouts.
+- Complete independent collector review; track four follow-up findings, no privileged production changes.
+
 ## 0.3.0-dev.1 — engineering foundation candidate
 - Split the unified CLI into five provider modules, runtime and entry script; build a deterministic standalone script.
 - Reject invalid worker success envelopes and invalid typed provider contracts.

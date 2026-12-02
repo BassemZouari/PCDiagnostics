@@ -1,0 +1,1103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PCDiagnostics worker success contracts v1",
+  "$defs": {
+    "hardware": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "fresh": {
+              "type": "boolean"
+            },
+            "storageFresh": {
+              "type": "boolean"
+            },
+            "quality": {
+              "enum": [
+                "cpu_available",
+                "partial"
+              ]
+            },
+            "ageSeconds": {
+              "type": "number"
+            },
+            "availableSensors": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "sensors": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "hardware": {
+                    "type": "string"
+                  },
+                  "hardwareType": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "reported",
+                      "unavailable",
+                      "suspect_zero"
+                    ]
+                  }
+                },
+                "required": [
+                  "hardware",
+                  "hardwareType",
+                  "id",
+                  "name",
+                  "type",
+                  "value",
+                  "status"
+                ]
+              }
+            }
+          },
+          "required": [
+            "source",
+            "timestamp",
+            "fresh",
+            "storageFresh",
+            "quality",
+            "ageSeconds",
+            "availableSensors",
+            "count",
+            "sensors"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ]
+    },
+    "os": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "metrics": {
+              "type": "object",
+              "properties": {
+                "cpuPercent": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "availableMiB": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "committedBytes": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "commitLimitBytes": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "pagesInputPerSecond": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "pagesOutputPerSecond": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "diskBytesPerSecond": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "cpuPercent",
+                "availableMiB",
+                "committedBytes",
+                "commitLimitBytes",
+                "pagesInputPerSecond",
+                "pagesOutputPerSecond",
+                "diskBytesPerSecond"
+              ]
+            },
+            "totalVisibleMemoryMiB": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "physicalMemoryUsedPercent": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "commitUsedPercent": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "errors": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "source",
+            "timestamp",
+            "complete",
+            "metrics",
+            "totalVisibleMemoryMiB",
+            "physicalMemoryUsedPercent",
+            "commitUsedPercent",
+            "errors"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ]
+    },
+    "gpu": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "gpus": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "driverVersion": {
+                    "type": "string"
+                  },
+                  "index": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "temperatureC": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "utilizationPercent": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "vramUsedMiB": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "vramTotalMiB": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "powerWatts": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "graphicsClockMHz": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "memoryClockMHz": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "driverVersion",
+                  "index",
+                  "temperatureC",
+                  "utilizationPercent",
+                  "vramUsedMiB",
+                  "vramTotalMiB",
+                  "powerWatts",
+                  "graphicsClockMHz",
+                  "memoryClockMHz"
+                ]
+              }
+            }
+          },
+          "required": [
+            "source",
+            "timestamp",
+            "complete",
+            "gpus"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ]
+    },
+    "storage": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "disks": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "volumes": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "nativeReliability": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "errors": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "source",
+            "timestamp",
+            "complete",
+            "disks",
+            "volumes",
+            "nativeReliability",
+            "errors"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ]
+    },
+    "network": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "adapters": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "statistics": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "errors": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "source",
+            "timestamp",
+            "complete",
+            "adapters",
+            "statistics",
+            "errors"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ]
+    },
+    "processes": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "sampleSeconds": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "logicalProcessors": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "observedProcessCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "cpuMeasuredCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "topCpu": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pid": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "cpuHostPercent": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "workingSetMiB": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "privateMiB": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "pid",
+                  "name",
+                  "cpuHostPercent",
+                  "workingSetMiB",
+                  "privateMiB"
+                ]
+              }
+            },
+            "topMemory": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "pid": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "cpuHostPercent": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "workingSetMiB": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "privateMiB": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "pid",
+                  "name",
+                  "cpuHostPercent",
+                  "workingSetMiB",
+                  "privateMiB"
+                ]
+              }
+            },
+            "groupsByMemory": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "processCount": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "cpuKnownCount": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "cpuHostPercent": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "workingSetMiB": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "privateMiB": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "processCount",
+                  "cpuKnownCount",
+                  "cpuHostPercent",
+                  "workingSetMiB",
+                  "privateMiB"
+                ]
+              }
+            },
+            "groupsByCpu": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "processCount": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "cpuKnownCount": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "cpuHostPercent": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "workingSetMiB": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "privateMiB": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "processCount",
+                  "cpuKnownCount",
+                  "cpuHostPercent",
+                  "workingSetMiB",
+                  "privateMiB"
+                ]
+              }
+            }
+          },
+          "required": [
+            "source",
+            "timestamp",
+            "complete",
+            "sampleSeconds",
+            "logicalProcessors",
+            "observedProcessCount",
+            "cpuMeasuredCount",
+            "topCpu",
+            "topMemory",
+            "groupsByMemory",
+            "groupsByCpu"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ]
+    },
+    "events": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "hours": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "matchedWithinCap": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "topGroups": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "recent": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "errors": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "source",
+            "timestamp",
+            "complete",
+            "hours",
+            "matchedWithinCap",
+            "topGroups",
+            "recent",
+            "errors"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ]
+    },
+    "history": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "history": {
+              "type": "object",
+              "properties": {
+                "matched": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "returned": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "invalidLines": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "truncated": {
+                  "type": "boolean"
+                },
+                "samples": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              },
+              "required": [
+                "matched",
+                "returned",
+                "invalidLines",
+                "truncated",
+                "samples"
+              ]
+            }
+          },
+          "required": [
+            "source",
+            "timestamp",
+            "complete",
+            "history"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ]
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "logicalProcessorsExpected": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "logicalProcessorsObserved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "validLimitRows": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "nonzeroFlagCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "reducedLimitCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "assessment": {
+              "enum": [
+                "windows_limit_observed",
+                "inconclusive",
+                "no_windows_limit_observed_in_sample"
+              ]
+            },
+            "processors": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "logicalProcessor": {
+                    "type": "string"
+                  },
+                  "flags": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 0
+                  },
+                  "limitPercent": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "actualFrequencyMHz": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "performancePercent": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "utilityPercent": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "logicalProcessor",
+                  "flags",
+                  "limitPercent",
+                  "actualFrequencyMHz",
+                  "performancePercent",
+                  "utilityPercent"
+                ]
+              }
+            },
+            "firmwareLimitEvents": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            },
+            "firmwareLimitEventCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "eventWindowHours": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "errors": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "source",
+            "timestamp",
+            "complete",
+            "logicalProcessorsExpected",
+            "logicalProcessorsObserved",
+            "validLimitRows",
+            "nonzeroFlagCount",
+            "reducedLimitCount",
+            "assessment",
+            "processors",
+            "firmwareLimitEvents",
+            "firmwareLimitEventCount",
+            "eventWindowHours",
+            "errors"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ]
+    },
+    "smart": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "disks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "disk": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "health": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "criticalWarning": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 255
+                          },
+                          "temperatureC": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "availableSparePercent": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "spareThresholdPercent": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "percentageUsed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "mediaErrors": {
+                            "type": "string",
+                            "pattern": "^[0-9]+$"
+                          },
+                          "errorLogEntryCount": {
+                            "type": "string",
+                            "pattern": "^[0-9]+$"
+                          },
+                          "powerOnHours": {
+                            "type": "string",
+                            "pattern": "^[0-9]+$"
+                          },
+                          "unsafeShutdowns": {
+                            "type": "string",
+                            "pattern": "^[0-9]+$"
+                          }
+                        },
+                        "required": [
+                          "criticalWarning",
+                          "temperatureC",
+                          "availableSparePercent",
+                          "spareThresholdPercent",
+                          "percentageUsed",
+                          "mediaErrors",
+                          "errorLogEntryCount",
+                          "powerOnHours",
+                          "unsafeShutdowns"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "errorLog": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "entries": {
+                            "type": "array",
+                            "items": {
+                              "type": "object"
+                            }
+                          },
+                          "maxEntriesRequested": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "populatedEntries": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "coverage": {
+                            "enum": [
+                              "empty_despite_lifetime_errors",
+                              "no_populated_entries_returned",
+                              "bounded_entries_returned"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "entries",
+                          "maxEntriesRequested",
+                          "populatedEntries",
+                          "coverage"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "errors": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "disk",
+                  "model",
+                  "health",
+                  "errorLog",
+                  "errors"
+                ]
+              }
+            }
+          },
+          "required": [
+            "source",
+            "timestamp",
+            "complete",
+            "disks"
+          ]
+        }
+      },
+      "required": [
+        "ok",
+        "data"
+      ]
+    }
+  }
+}

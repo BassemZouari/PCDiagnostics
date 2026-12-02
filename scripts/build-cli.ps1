@@ -1,4 +1,4 @@
-# Build the standalone CLI deterministically from the modular source.
+# Build the standalone CLI deterministically from the modular source and schema.
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $src=Join-Path $root 'src/cli'
@@ -11,6 +11,12 @@ $modules=($files|ForEach-Object {
 }) -join ([string][char]10+[char]10)
 $entry=$entry.Replace(([string][char]13+[char]10),[string][char]10)
 $bundle=[regex]::Replace($entry,$pattern,[Text.RegularExpressions.MatchEvaluator]{param($m) $modules})
+$schemaPattern='(?ms)^\s*# BEGIN PROVIDER SCHEMA\r?\n.*?^\s*# END PROVIDER SCHEMA'
+if(([regex]::Matches($bundle,$schemaPattern)).Count -ne 1){throw 'Provider schema loader marker changed'}
+$schema=([IO.File]::ReadAllText((Join-Path $root 'schemas/provider-v1.schema.json'))|ConvertFrom-Json -AsHashtable -Depth 100)|ConvertTo-Json -Depth 100 -Compress
+if($schema.Contains("'@")){throw 'Unexpected schema literal delimiter'}
+$literal=([char]10+'        $script:ProviderContracts=@'''+[char]10+$schema+[char]10+'''@ | ConvertFrom-Json -AsHashtable -Depth 100')
+$bundle=[regex]::Replace($bundle,$schemaPattern,[Text.RegularExpressions.MatchEvaluator]{param($m) $literal})
 $dest=Join-Path $root 'artifacts/cli'
 New-Item -ItemType Directory -Force $dest|Out-Null
 $out=Join-Path $dest 'pcdiag.ps1'
