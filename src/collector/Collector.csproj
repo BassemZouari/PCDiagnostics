@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>PCDiagnostics.Collector</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableWindowsTargeting>false</EnableWindowsTargeting>
+    <RestoreSources></RestoreSources>
+    <NuGetAudit>false</NuGetAudit>
+    <UseAppHost>true</UseAppHost>
+    <DebugType>none</DebugType>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="LibreHardwareMonitorLib"><HintPath>..\release\LibreHardwareMonitorLib.dll</HintPath></Reference>
+    <Reference Include="BlackSharp.Core"><HintPath>..\release\BlackSharp.Core.dll</HintPath></Reference>
+    <Reference Include="DiskInfoToolkit"><HintPath>..\release\DiskInfoToolkit.dll</HintPath></Reference>
+    <Reference Include="HidSharp"><HintPath>..\release\HidSharp.dll</HintPath></Reference>
+    <Reference Include="RAMSPDToolkit-NDD"><HintPath>..\release\RAMSPDToolkit-NDD.dll</HintPath></Reference>
+    <Reference Include="System.IO.Ports"><HintPath>..\release\runtimes\win\lib\net10.0\System.IO.Ports.dll</HintPath></Reference>
+    <Reference Include="System.Management"><HintPath>..\release\runtimes\win\lib\net10.0\System.Management.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

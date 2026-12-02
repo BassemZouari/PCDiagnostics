@@ -1,0 +1,23 @@
+# Generated artifacts, upstream binaries, local telemetry and private machine state
+/artifacts/
+/src/release/
+/.cache/
+**/bin/
+**/obj/
+**/data/
+*.dll
+*.exe
+*.pdb
+*.zip
+*.jsonl
+*.log
+*.sddl
+*.tmp
+.env
+.env.*
+*.user
+*.pfx
+*.pem
+*.key
+**/local/
+**/receipts/
