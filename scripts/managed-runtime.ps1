@@ -8,6 +8,23 @@ function Get-ManagedCollectorPath([string]$Root,[string]$Digest) {
     Assert-Digest $Digest
     Join-Path (Assert-DeploymentRootName $Root) ('payloads/'+$Digest+'/collector/PCDiagnostics.Collector.exe')
 }
+function Read-RecoveryConfiguration([string]$Root,[string]$ReaderSid) {
+    $path=Join-Path $Root 'supervisor.json'
+    if(-not (Test-Path -LiteralPath $path)){return $null}
+    Assert-ProtectedObject $path $ReaderSid
+    if((Get-Item -LiteralPath $path).Length -gt 4096){throw 'Supervisor configuration too large'}
+    $v=[IO.File]::ReadAllText($path)|ConvertFrom-Json -AsHashtable
+    if($v.Count -ne 5 -or $v.schemaVersion -ne 1 -or $v.engine -isnot [string] -or -not $v.engine -or $v.installationId -cnotmatch '^[0-9a-f]{32}$' -or $v.startBoundary -cnotmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$'){throw 'Invalid supervisor configuration'}
+    Assert-Digest $v.bundleSha256
+    $bundle=Join-Path $Root 'supervisor.ps1'
+    Assert-ProtectedObject $bundle $ReaderSid
+    $size=(Get-Item -LiteralPath $bundle).Length
+    if($size -lt 1 -or $size -gt 512KB -or (Get-FileHash -LiteralPath $bundle).Hash -cne $v.bundleSha256){throw 'Supervisor bundle identity mismatch'}
+    $v
+}
+function Get-QualificationWorkerLimit([string]$Root,[string]$ReaderSid) {
+    if(Read-RecoveryConfiguration $Root $ReaderSid){'PT0S'}else{'PT2M'}
+}
 function Register-ProtectedQualificationTask([string]$Root,[string]$Digest,[string]$ReaderSid) {
     Assert-DeploymentAdministrator
     $name=Get-QualificationTaskName $Root
@@ -20,7 +37,7 @@ function Register-ProtectedQualificationTask([string]$Root,[string]$Digest,[stri
     $definition.Principal.UserId='SYSTEM';$definition.Principal.LogonType=5;$definition.Principal.RunLevel=1
     $definition.Settings.AllowDemandStart=$true;$definition.Settings.Enabled=$true
     $definition.Settings.DisallowStartIfOnBatteries=$false;$definition.Settings.StopIfGoingOnBatteries=$false
-    $definition.Settings.ExecutionTimeLimit='PT2M';$definition.Settings.MultipleInstances=2
+    $definition.Settings.ExecutionTimeLimit=(Get-QualificationWorkerLimit $Root $ReaderSid);$definition.Settings.MultipleInstances=2
     $definition.Settings.StartWhenAvailable=$false
     $action=$definition.Actions.Create(0);$action.Path=$exe;$action.Arguments='--managed';$action.WorkingDirectory=Split-Path $exe
     $sddl="O:BAG:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;$ReaderSid)"
@@ -31,7 +48,7 @@ function Assert-QualificationTask([string]$Root,[string]$Digest,[string]$ReaderS
     $name=Get-QualificationTaskName $Root
     $exe=Get-ManagedCollectorPath $Root $Digest
     $t=Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction Stop
-    if(@($t.Actions).Count -ne 1 -or $t.Actions.Execute -cne $exe -or $t.Actions.Arguments -cne '--managed' -or $t.Actions.WorkingDirectory -cne (Split-Path $exe) -or $t.Principal.UserId -notin 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM' -or $t.Principal.LogonType.ToString() -ne 'ServiceAccount' -or [int]$t.Principal.RunLevel -ne 1 -or -not $t.Settings.AllowDemandStart -or $t.Settings.DisallowStartIfOnBatteries -or $t.Settings.StopIfGoingOnBatteries -or $t.Settings.RestartCount -ne 0 -or $t.Settings.StartWhenAvailable -or @($t.Triggers|Where-Object {$_}).Count -ne 0 -or $t.Settings.ExecutionTimeLimit -ne 'PT2M' -or $t.Settings.MultipleInstances.ToString() -ne 'IgnoreNew'){throw 'Unexpected qualification task configuration'}
+    if(@($t.Actions).Count -ne 1 -or $t.Actions.Execute -cne $exe -or $t.Actions.Arguments -cne '--managed' -or $t.Actions.WorkingDirectory -cne (Split-Path $exe) -or $t.Principal.UserId -notin 'SYSTEM','S-1-5-18','NT AUTHORITY\SYSTEM' -or $t.Principal.LogonType.ToString() -ne 'ServiceAccount' -or [int]$t.Principal.RunLevel -ne 1 -or -not $t.Settings.AllowDemandStart -or $t.Settings.DisallowStartIfOnBatteries -or $t.Settings.StopIfGoingOnBatteries -or $t.Settings.RestartCount -ne 0 -or $t.Settings.StartWhenAvailable -or @($t.Triggers|Where-Object {$_}).Count -ne 0 -or $t.Settings.ExecutionTimeLimit -ne (Get-QualificationWorkerLimit $Root $ReaderSid) -or $t.Settings.MultipleInstances.ToString() -ne 'IgnoreNew'){throw 'Unexpected qualification task configuration'}
     $svc=New-Object -ComObject 'Schedule.Service'
     $svc.Connect()
     $registered=$svc.GetFolder('\').GetTask($name)

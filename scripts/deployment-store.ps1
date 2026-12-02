@@ -142,6 +142,8 @@ function Invoke-DeploymentTransaction {
         }
         $qualificationName='PCDiagnostics-Qualification-'+[IO.Path]::GetFileName($Root).Substring('PCDiagnostics-Deployment-Qualification-'.Length)
         if(@(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop|Where-Object TaskName -ceq $qualificationName).Count){throw 'Qualification task must be removed before offline deployment'}
+        $recoveryName=$qualificationName.Replace('PCDiagnostics-Qualification-','PCDiagnostics-Recovery-')
+        if((Test-Path -LiteralPath (Join-Path $Root 'supervisor.json')) -or @(Get-ScheduledTask -TaskPath '\' -ErrorAction Stop|Where-Object TaskName -ceq $recoveryName).Count){throw 'Remove recovery supervisor before offline deployment'}
         $old=Read-DeploymentState $Root $ReaderSid
         if($old.generation -ne $ExpectedGeneration){throw 'Deployment generation conflict'}
         if($old.generation -eq [long]::MaxValue){throw 'Deployment generation exhausted'}

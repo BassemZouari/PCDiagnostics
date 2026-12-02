@@ -1,0 +1,19 @@
+# Protected periodic recovery supervisor (qualification only)
+
+The supervisor composes the qualified RC5 reconciliation operation with Windows Task Scheduler. It is not a production launcher. No production task, collector, driver or data directory is changed.
+
+## Trust and scheduling
+
+A native administrator stages one exact, independently SHA-256-verified self-contained script under a dedicated protected Program Files qualification root. A protected supervisor.json binds its bytes to the exact Microsoft-signed WindowsApps PowerShell executable. The install path checks the interpreter and its ancestors for reparse points, owners and untrusted write grants. The task is registered disabled, with the restrictive SDDL atomically supplied, and verified before enabling. The fixed action uses NoProfile and NonInteractive, no execution-policy bypass, no arbitrary command arguments, and no user-writable scripts. The SYSTEM task has a boot trigger with a 20-second delay, an indefinite one-minute repetition, IgnoreNew, no scheduler restart loop, and a three-minute execution cap. The worker's original two-minute qualification limit becomes unlimited only while the protected, digest-validated supervisor configuration exists.
+
+The supervisor validates the configuration, its own task identity and SYSTEM execution, reads the committed generation, and invokes Reconcile with the expected-generation guard. The existing exclusive deployment lease and transition journal serialize operations. Busy/conflicting or failed observations do not permit unverified activation; later periodic ticks can retry. A healthy worker is not restarted; absent workers with persisted running intent can be recovered. An explicitly stopped or offline deployment stays stopped. A stale but still live worker is not automatically terminated. Each completed tick atomically replaces a bounded status record, with no arbitrary commands or sensitive error text.
+
+## Removal and scope
+
+Offline install/rollback/uninstall and physical retirement require the supervisor to be removed first. Stop the worker, then acquire the deployment lease, verify the supervisor task, disable its triggers, stop and confirm all task instances have exited, unregister the exact task, and remove only the known supervisor configuration/script. Keep status and hardware history. An ambiguous or altered task is retained for manual reconciliation. The protected interpreter version is pinned; a PowerShell package update/removal can break the task, requiring an explicit qualified supervisor update. No claim is made about malicious administrators, kernel hangs or actual reboot behavior.
+
+## Native qualification
+
+tests/test-recovery-supervisor.ps1 uses a fresh dedicated store and an already verified RC4 archive. It observes an automatic offline tick, starts the test worker, confirms the unlimited execution limit and healthy tick, terminates only the exact verified test worker, and waits for periodic recovery without a manual start or reconciliation call. It observes a later no-op tick, explicit stop followed by an inactive tick, removal gating, verified cleanup and preserved history. Actual boot execution requires a separately coordinated reboot; inspecting the registered boot trigger is not reboot acceptance. Results are recorded separately; no versioned package or production release is created by this increment.
+
+Review follow-up: the protected configuration binds an installation identity and exact periodic start boundary. Retained status is distinguished by installation identity and bundle digest. The administrator must explicitly approve the exact source-derived bundle and digest; this qualification mechanism does not establish external publisher provenance. A signed or independently pinned release contract is required before distribution.

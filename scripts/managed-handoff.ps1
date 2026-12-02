@@ -47,6 +47,7 @@ function Start-ManagedWorker([string]$Root,[string]$ReaderSid,[string]$Digest) {
     $exe=Get-ManagedCollectorPath $Root $Digest
     $name=Get-QualificationTaskName $Root
     if(@(Find-QualificationTask $Root).Count -or @(Get-ManagedProcesses $exe).Count){throw 'Existing qualification task or worker; reconcile'}
+    Assert-StoreWorkerAbsent $Root
     $data=Join-Path $Root 'data'
     if(-not (Test-Path -LiteralPath $data)){[IO.Directory]::CreateDirectory($data)|Out-Null}
     Assert-ProtectedObject $data $ReaderSid
