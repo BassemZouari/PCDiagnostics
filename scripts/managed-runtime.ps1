@@ -13,7 +13,7 @@ function Read-RecoveryConfiguration([string]$Root,[string]$ReaderSid) {
     if(-not (Test-Path -LiteralPath $path)){return $null}
     Assert-ProtectedObject $path $ReaderSid
     if((Get-Item -LiteralPath $path).Length -gt 4096){throw 'Supervisor configuration too large'}
-    $v=[IO.File]::ReadAllText($path)|ConvertFrom-Json -AsHashtable
+    $v=[IO.File]::ReadAllText($path)|ConvertFrom-Json -AsHashtable -DateKind String
     if($v.Count -ne 5 -or $v.schemaVersion -ne 1 -or $v.engine -isnot [string] -or -not $v.engine -or $v.installationId -cnotmatch '^[0-9a-f]{32}$' -or $v.startBoundary -cnotmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$'){throw 'Invalid supervisor configuration'}
     Assert-Digest $v.bundleSha256
     $bundle=Join-Path $Root 'supervisor.ps1'
