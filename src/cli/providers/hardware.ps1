@@ -96,14 +96,21 @@ function Select-ManagedHistory([object[]]$Days,[scriptblock]$ReadBytes,[DateTime
         # The same lines as StringReader.ReadLine (CRLF, CR or LF), which cost about 1.5 s per 13 MiB day
         # file in a PowerShell loop. Split one chunk at a time so that memory follows the chunk size, not
         # the number of lines: one split of a 24 MiB file of empty lines allocated about 900 MB.
-        # Each chunk ends just after a line break (never between CR and LF); the text ends with LF.
+        # Each chunk ends just after a line break (never between CR and LF); the text ends with LF. A line longer
+        # than the chunk is counted as invalid without being copied.
         $at=0
         while($at -lt $text.Length){
             $end=[Math]::Min($at+$ChunkChars,$text.Length)
             if($end -lt $text.Length){
                 $cut=$text.LastIndexOfAny($breaks,$end-1,$end-$at)
-                if($cut -lt 0){$cut=$text.IndexOfAny($breaks,$end)}
+                $long=$cut -lt 0
+                if($long){$cut=$text.IndexOfAny($breaks,$end)}
                 if($text[$cut] -eq [char]13 -and $text[$cut+1] -eq [char]10){$cut++}
+                if($long -and $ChunkChars -gt 65536){
+                    # One line of at least ChunkChars characters: over the record limit, so count it without
+                    # copying it.
+                    $invalid++;$at=$cut+1;continue
+                }
                 $end=$cut+1
             }
             $lines=$text.Substring($at,$end-$at).Split($separators,[StringSplitOptions]::None)

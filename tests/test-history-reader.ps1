@@ -166,7 +166,10 @@ $bulk=@((Day '20261208' $bulkLines.ToArray()),(Day '20261209' @($bulkLines[0].Re
 $lf=[string][char]10
 $mixedText=(Row '2026-12-08T16:00:00+00:00')+$cr+$lf+(Row '2026-12-08T16:00:01+00:00')+$cr+(Row '2026-12-08T16:00:02+00:00')+$lf+$cr+$lf+$cr+$cr+$lf+$lf+(Row '2026-12-08T16:00:03+00:00')+$cr+$cr+$cr+(Row '2026-12-08T16:00:04+00:00')+$lf+$lf
 $mixed=[pscustomobject]@{BaseName='20261208';Bytes=[Text.UTF8Encoding]::new($false).GetBytes($mixedText)}
-$fixtures=[ordered]@{edge=$days;bom=@($bomDay);endings=@($endings);mixed=@($mixed);bulk=$bulk;none=@()}
+# Lines longer than a chunk, ended by LF, CR and CRLF, including one over 1 MiB (the production chunk size).
+$longText=(Row '2026-12-08T16:30:00+00:00')+$lf+('x'*200000)+$cr+(Row '2026-12-08T16:30:01+00:00')+$cr+$lf+('y'*70001)+$cr+$lf+(Row '2026-12-08T16:30:02+00:00')+$lf+('z'*1100000)+$lf+(Row '2026-12-08T16:30:03+00:00')+$lf+('w'*65537)+$cr+$cr+(Row '2026-12-08T16:30:04+00:00')+$lf
+$long=[pscustomobject]@{BaseName='20261208';Bytes=[Text.UTF8Encoding]::new($false).GetBytes($longText)}
+$fixtures=[ordered]@{edge=$days;bom=@($bomDay);endings=@($endings);mixed=@($mixed);long=@($long);bulk=$bulk;none=@()}
 foreach($name in $fixtures.Keys){
     foreach($max in 1,3,360,2000){
         $expected=Read-HardenedOracle $fixtures[$name] $observedAt $cutoff $max
@@ -176,14 +179,16 @@ foreach($name in $fixtures.Keys){
     }
 }
 # Chunk boundaries: the reader splits at most ChunkChars characters at a time (1 MiB in production).
-foreach($name in 'edge','endings','mixed','bulk'){
+foreach($name in 'edge','endings','mixed','long','bulk'){
     $expected=Read-HardenedOracle $fixtures[$name] $observedAt $cutoff 2000
-    foreach($chunk in 1,2,3,5,64,4096){
+    foreach($chunk in 1,2,3,5,64,4096,65537,70000,1048576){
         $actual=Read-NewHistory $fixtures[$name] $observedAt $cutoff 2000 $chunk
         $diff=Compare-History $expected $actual
         Check ("chunked_{0}_chars{1}" -f $name,$chunk) ($null -eq $diff) ([pscustomobject]@{difference=$diff;matched=$expected.matched;invalidLines=$expected.invalidLines;newMatched=$actual.matched;newInvalidLines=$actual.invalidLines})
     }
 }
+$longOracle=Read-OracleHistory @($long) $observedAt $cutoff 2000
+Check 'fixture_long_lines_counted' ($longOracle.matched -eq 5 -and $longOracle.invalidLines -eq 5) ([pscustomobject]@{matched=$longOracle.matched;invalidLines=$longOracle.invalidLines})
 $mixedOracle=Read-OracleHistory @($mixed) $observedAt $cutoff 2000
 Check 'fixture_mixed_breaks_counted' ($mixedOracle.matched -eq 5 -and $mixedOracle.invalidLines -eq 7) ([pscustomobject]@{matched=$mixedOracle.matched;invalidLines=$mixedOracle.invalidLines})
 # Identities that 0.3.0 accepted but the collector never writes; 0.3.1 counts them as invalid lines.
@@ -206,6 +211,11 @@ $edgeHardened=Read-HardenedOracle $days $observedAt $cutoff 2000
 $edgeOld=Read-OracleHistory $days $observedAt $cutoff 2000
 # The edge fixture has four such lines (array root, processId "abc", [1] and true).
 Check 'hardening_changes_only_loose_identities_in_edge' ($edgeOld.matched-$edgeHardened.matched -eq 4 -and $edgeHardened.invalidLines-$edgeOld.invalidLines -eq 4) ([pscustomobject]@{oldMatched=$edgeOld.matched;newMatched=$edgeHardened.matched})
+# Known and unchanged: Newtonsoft reads 010 as octal 8 and 0x1F as hex 31, so both versions accept them.
+$literal=Day '20261208' @(((Row '2026-12-08T17:30:00+00:00').Replace('"processId":4242','"processId":010')),((Row '2026-12-08T17:30:01+00:00').Replace('"processId":4242','"processId":0x1F')))
+$literalOld=Read-OracleHistory @($literal) $observedAt $cutoff 2000
+$literalNew=Read-NewHistory @($literal) $observedAt $cutoff 2000
+Check 'lenient_integer_literals_unchanged' ($literalOld.matched -eq 2 -and $literalNew.matched -eq 2 -and $literalNew.samples[0].processId -eq 8 -and $literalNew.samples[1].processId -eq 31)
 $canonical=Day '20261208' @((Row '2026-12-08T18:00:00+00:00'),(Row '2026-12-08T18:00:01+00:00'),(Row '2026-12-08T18:00:02.5+00:00'))
 $canonicalOld=Read-OracleHistory @($canonical) $observedAt $cutoff 2000
 Check 'hardening_keeps_collector_records' ($null -eq (Compare-History $canonicalOld (Read-NewHistory @($canonical) $observedAt $cutoff 2000)) -and $canonicalOld.matched -eq 3)
