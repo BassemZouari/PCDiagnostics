@@ -93,7 +93,7 @@ pwsh -NoProfile -File scripts/test-collector.ps1       # collector journal, file
 - Fan readings, direct Intel throttle flags and complete NVMe error-log retrieval are not qualified. Windows may deny storage reliability counters to ordinary users.
 - Process working-set sums can count shared pages more than once.
 - Performance-counter paths are in English, so the `os` and `limits` providers may fail on localized Windows. Constrained Language Mode blocks the `Add-Type` interop that job containment needs. Both are untested.
-- A `history` query over several full days of collector history can exceed the provider deadline. Query a shorter window (for example `-Minutes 60`).
+- A `history` query over several full days of collector history is slow. On the reference workstation, 7 days took about 20 s of the 45-second provider deadline (0.3.1 source, about 30 s in 0.3.0). A busier machine or a larger store can still exceed it. Query a shorter window (for example `-Minutes 60`) when you can.
 - In the reference deployment, a recovery supervisor restarts the collector after a reboot or process exit. A collector that hangs while still running is not restarted. Sleep/wake and multi-day overhead have not been measured systematically.
 - Supply-chain provenance comes from pinned digests and reproducible local builds. Releases are not code-signed and have no build attestations yet.
 

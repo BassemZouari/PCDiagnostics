@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 - unreleased
+- Read managed history about twice as fast with unchanged validation. Most of the time went into splitting each day file with a PowerShell `ReadLine` loop (about 1.5 s per 13 MiB file), which is now a single `String.Split` that yields the same lines. Records are parsed with `ConvertFrom-Json -InputObject` instead of a pipeline. On the reference store, the 7-day reader took 13 s instead of 26 s on identical bytes, with identical results. Through the standalone CLI, the history provider took 20.3 s instead of 30.6 s for 7 days and 10.1 s instead of 12.8 s for 24 hours, with identical overlapping samples. The production launcher was not changed.
+- Parsing all of a file's lines in one `ConvertFrom-Json` call was measured and rejected: it was no faster, because building the PowerShell objects dominates. Parallel runspaces gained only about 20% and were not adopted.
+- Add `tests/test-history-reader.ps1`, an ordinary-user differential test that compares the reader with the 0.3.0 per-line loop on fixtures. The fixtures cover malformed records, arrays, `null`, the 65,536-character limit, wrong-day and future timestamps, comments, line endings, a byte-order mark and a missing final newline.
+- Known behavior kept for compatibility: the 0.3.0 identity check accepts a one-element JSON array that wraps a valid record, and loosely typed `processId` values such as `"abc"` or `true`. The new test records both.
+
 ## 0.3.0 - 2026-12-09 - first public release
 - Promote the 0.3.0-rc.6 code, which ran in production on the reference workstation, to 0.3.0. The CLI now reports version 0.3.0 and requires PowerShell 7.5 or later (`#Requires`). The collector component is unchanged (0.2.0-dev.5).
 - Accept 0.3.0 packages wherever 0.3.0-rc.6 packages were accepted (package contract, stable production root, managed handoff). Existing 0.3.0-rc.6 deployments are unaffected.

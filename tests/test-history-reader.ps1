@@ -1,0 +1,172 @@
+# Ordinary-user differential test of managed history parsing; no protected store or ACLs needed.
+# The oracle is the 0.3.0 per-line loop, copied verbatim apart from taking bytes from fixtures.
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot
+$base=Join-Path $root 'artifacts/history-reader-tests'
+if(Test-Path $base){throw 'Existing fixture; reconcile'}
+New-Item -ItemType Directory $base|Out-Null
+. (Join-Path $root 'scripts/managed-read-definitions.ps1')
+. ([scriptblock]::Create((Get-ManagedReadDefinitions $root)))
+. (Join-Path $root 'src/cli/providers/hardware.ps1')
+$results=[Collections.Generic.List[object]]::new()
+function Check([string]$Name,[bool]$Pass,$Detail=$null){$results.Add([pscustomobject]@{test=$Name;pass=$Pass;detail=$Detail})}
+
+function Read-OracleHistory([object[]]$files,[DateTimeOffset]$observedAt,[DateTimeOffset]$cutoff,[int]$MaxSamples) {
+    $queue=[Collections.Generic.Queue[object]]::new();$invalid=0;$matched=0
+    foreach($file in $files){
+        $bytes=$file.Bytes
+        if($bytes.Length -eq 0){continue}
+        $last=[Array]::LastIndexOf($bytes,[byte]10)
+        if($last -ne $bytes.Length-1){$invalid++}
+        if($last -lt 0){continue}
+        $text=[Text.UTF8Encoding]::new($false,$true).GetString($bytes,0,$last+1)
+        $reader=[IO.StringReader]::new($text)
+        try{
+            while($null -ne ($line=$reader.ReadLine())){
+                try{
+                    if($line.Length -gt 65536){throw 'History record exceeds limit'}
+                    $row=$line|ConvertFrom-Json -DateKind String -NoEnumerate
+                    if($row -isnot [pscustomobject] -or -not $row.timestamp -or $row.processId -le 0 -or $row.sequence -le 0){throw 'Invalid managed history identity'}
+                    Assert-Digest $row.deploymentDigest
+                    $stamp=[DateTimeOffset]$row.timestamp
+                    if($stamp.UtcDateTime.ToString('yyyyMMdd') -cne $file.BaseName -or $stamp -gt $observedAt.AddSeconds(2)){throw 'History timestamp outside committed day or observation'}
+                }catch{$invalid++;continue}
+                if($stamp -ge $cutoff){$matched++;$queue.Enqueue($row);if($queue.Count -gt $MaxSamples){[void]$queue.Dequeue()}}
+            }
+        }finally{$reader.Dispose()}
+    }
+    [pscustomobject]@{matched=$matched;returned=$queue.Count;invalidLines=$invalid;truncated=($matched -gt $queue.Count);samples=$queue.ToArray()}
+}
+
+function Read-NewHistory([object[]]$files,[DateTimeOffset]$observedAt,[DateTimeOffset]$cutoff,[int]$MaxSamples) {
+    $v=Select-ManagedHistory $files {param($f) ,$f.Bytes} $observedAt $cutoff $MaxSamples
+    $samples=$v.samples
+    [pscustomobject]@{matched=$v.matched;returned=$samples.Count;invalidLines=$v.invalid;truncated=($v.matched -gt $samples.Count);samples=$samples}
+}
+
+function Compare-History($a,$b) {
+    if($a.matched -ne $b.matched -or $a.returned -ne $b.returned -or $a.invalidLines -ne $b.invalidLines -or $a.truncated -ne $b.truncated){return 'counts differ'}
+    if($a.samples.Count -ne $b.samples.Count){return 'sample count differs'}
+    if(($a.samples|ConvertTo-Json -Depth 64 -Compress -AsArray) -cne ($b.samples|ConvertTo-Json -Depth 64 -Compress -AsArray)){return 'samples differ'}
+    for($i=0;$i -lt $a.samples.Count;$i++){
+        $x=$a.samples[$i];$y=$b.samples[$i]
+        # 0.3.0 also accepts a one-element array root ([psobject] check); compare the unwrapped types.
+        if($null -eq $x -or $null -eq $y -or $x.GetType() -ne $y.GetType()){return "sample $i root type differs"}
+        if(@($y.timestamp|Where-Object {$_ -isnot [string]}).Count -or ($x.timestamp -join "`n") -cne ($y.timestamp -join "`n")){return "sample $i timestamp differs"}
+        $xp=($x.PSObject.Properties|ForEach-Object {$_.Name+':'+$(if($null -eq $_.Value){'null'}else{$_.Value.GetType().FullName})}) -join ','
+        $yp=($y.PSObject.Properties|ForEach-Object {$_.Name+':'+$(if($null -eq $_.Value){'null'}else{$_.Value.GetType().FullName})}) -join ','
+        if($xp -cne $yp){return "sample $i property types differ"}
+    }
+    $null
+}
+
+$digest='64D271E0532C6AA3625A3BFCEB73C50592548F57D654DC79B2A81CAC4A849377'
+$seq=0
+function Row([string]$Stamp,[string]$Extra='',[int]$ProcessId=4242){
+    $script:seq++
+    '{"timestamp":"'+$Stamp+'","sequence":'+$script:seq+',"processId":'+$ProcessId+',"deploymentDigest":"'+$digest+'","quality":"cpu_available","metrics":[{"id":"/intelcpu/0/load/0","value":'+($script:seq%100)+'.5,"status":"reported"},{"id":"/intelcpu/0/temperature/0","value":72,"status":"reported"}]'+$Extra+'}'
+}
+function Day([string]$Name,[string[]]$Lines,[switch]$NoFinalNewline,[switch]$Bom){
+    $text=($Lines -join "`n")+$(if($NoFinalNewline){''}else{"`n"})
+    $bytes=[Text.UTF8Encoding]::new($Bom.IsPresent).GetBytes($text)
+    if($Bom){$bytes=[byte[]](@(0xEF,0xBB,0xBF)+$bytes)}
+    [pscustomobject]@{BaseName=$Name;Bytes=[byte[]]$bytes}
+}
+
+$observedAt=[DateTimeOffset]::Parse('2026-12-09T12:00:00+00:00')
+$cutoff=$observedAt.AddMinutes(-1440)
+$big='{"timestamp":"2026-12-08T18:00:00+00:00","sequence":1,"processId":1,"deploymentDigest":"'+$digest+'","pad":"'+('x'*65600)+'"}'
+$edge='{"timestamp":"2026-12-08T18:00:01+00:00","sequence":1,"processId":1,"deploymentDigest":"'+$digest+'","pad":""}'
+$edge=$edge.Replace('"pad":"','"pad":"'+('y'*(65536-$edge.Length)))
+$days=@(
+    (Day '20261207' @((Row '2026-12-07T08:00:00+00:00'),(Row '2026-12-07T23:59:59.9999999+00:00'),'{"timestamp":')),
+    (Day '20261208' @(
+        (Row '2026-12-08T06:00:00.123456+00:00'),
+        (Row '2026-12-08T13:00:00.613653+00:00'),
+        '{"timestamp":"2026-12-08T13:00:01+00:00"',
+        ('['+(Row '2026-12-08T13:00:02+00:00')+']'),
+        'null','42','"text"','true','',' ',"`t",
+        $big,$edge,
+        (Row '2026-12-07T13:00:03+00:00'),
+        (Row '2026-12-09T13:00:03+00:00'),
+        (Row '2026-12-09T01:00:00+05:00'),
+        (Row 'not a date'),
+        '// comment only',
+        ((Row '2026-12-08T13:00:04+00:00')+' // trailing comment'),
+        ('/* lead */ '+(Row '2026-12-08T13:00:05+00:00')),
+        ((Row '2026-12-08T13:00:06+00:00')+' /*'),
+        ('*/,'+(Row '2026-12-08T13:00:07+00:00')),
+        ((Row '2026-12-08T13:00:08+00:00')+','+(Row '2026-12-08T13:00:09+00:00')),
+        ((Row '2026-12-08T13:00:10+00:00')+(Row '2026-12-08T13:00:11+00:00')),
+        ((Row '2026-12-08T13:00:12+00:00')+','),
+        (Row '2026-12-08T13:00:13+00:00' ',"Timestamp":"x"'),
+        (Row '2026-12-08T13:00:14+00:00' ',"":1'),
+        (Row '2026-12-08T13:00:15+00:00' ',"nested":{"a":1,"a":2}'),
+        (Row '2026-12-08T13:00:16+00:00' ',"when":"2026-12-08T13:00:16Z"'),
+        (Row '2026-12-08T13:00:17+00:00' '' 0),
+        ((Row '2026-12-08T13:00:18+00:00').Replace('"processId":4242','"processId":"abc"')),
+        ((Row '2026-12-08T13:00:19+00:00').Replace('"processId":4242','"processId":[1]')),
+        ((Row '2026-12-08T13:00:20+00:00').Replace('"processId":4242','"processId":true')),
+        ((Row '2026-12-08T13:00:21+00:00').Replace('"sequence":','"sequence":-1,"x":')),
+        ((Row '2026-12-08T13:00:22+00:00').Replace($digest,$digest.ToLowerInvariant())),
+        ((Row '2026-12-08T13:00:23+00:00').Replace(',"deploymentDigest":"'+$digest+'"','')),
+        ((Row '2026-12-08T13:00:24+00:00').Replace('"timestamp":"2026-12-08T13:00:24+00:00"','"timestamp":""')),
+        ((Row '2026-12-08T13:00:25+00:00').Replace('"value":72','"value":1e400')),
+        ((Row '2026-12-08T13:00:26+00:00').Replace('"value":72','"value":123456789012345678901234567890')),
+        ((Row '2026-12-08T13:00:27+00:00').Replace('"quality":"cpu_available"',"'quality':'single'")),
+        ((Row '2026-12-08T13:00:28+00:00').Replace('cpu_available','line'+[char]13+'split')),
+        ((Row '2026-12-08T13:00:29+00:00').Replace('cpu_available','tab'+[char]9+'raw')),
+        ([string][char]0xFEFF+(Row '2026-12-08T13:00:30+00:00')),
+        ([string][char]0xA0+(Row '2026-12-08T13:00:31+00:00')),
+        (Row '2026-12-08T13:00:32+00:00' ',"deep":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]'),
+        (Row '2026-12-08T23:59:59.9999999+00:00'),
+        ''
+    )),
+    (Day '20261209' @((Row '2026-12-09T00:00:00+00:00'),(Row '2026-12-09T11:59:00+00:00'),(Row '2026-12-09T12:00:01.999+00:00'),(Row '2026-12-09T12:00:03+00:00'),(Row '2026-12-09T11:59:59+00:00')) -NoFinalNewline),
+    (Day '20261210' @('{"partial":') -NoFinalNewline),
+    [pscustomobject]@{BaseName='20261211';Bytes=[byte[]]::new(0)}
+)
+$bomDay=Day '20261208' @((Row '2026-12-08T14:00:00+00:00'),(Row '2026-12-08T14:00:01+00:00')) -Bom
+$cr=[string][char]13
+$endings=Day '20261208' @(
+    ((Row '2026-12-08T15:00:00+00:00')+$cr),
+    ((Row '2026-12-08T15:00:01+00:00')+$cr+$cr),
+    ($cr+(Row '2026-12-08T15:00:02+00:00')),
+    ((Row '2026-12-08T15:00:03+00:00')+$cr+(Row '2026-12-08T15:00:04+00:00')),
+    ((Row '2026-12-08T15:00:05+00:00').Replace('cpu_available','a'+[char]0x2028+'b'+[char]0x85+'c'+[char]0x0C+'d')),
+    ((Row '2026-12-08T15:00:06+00:00')+$cr)
+)
+$bulkLines=[Collections.Generic.List[string]]::new()
+$start=[DateTimeOffset]::Parse('2026-12-08T00:00:00+00:00')
+for($i=0;$i -lt 1500;$i++){
+    $line=Row ($start.AddSeconds($i*50).ToString('yyyy-MM-ddTHH:mm:ss.ffffffzzz'))
+    if($i%97 -eq 5){$line=$line.Substring(0,40)}
+    if($i%211 -eq 7){$line='['+$line+']'}
+    $bulkLines.Add($line)
+}
+$bulk=@((Day '20261208' $bulkLines.ToArray()),(Day '20261209' @($bulkLines[0].Replace('2026-12-08','2026-12-09'))))
+
+$fixtures=[ordered]@{edge=$days;bom=@($bomDay);endings=@($endings);bulk=$bulk;none=@()}
+foreach($name in $fixtures.Keys){
+    foreach($max in 1,3,360,2000){
+        $expected=Read-OracleHistory $fixtures[$name] $observedAt $cutoff $max
+        $actual=Read-NewHistory $fixtures[$name] $observedAt $cutoff $max
+        $diff=Compare-History $expected $actual
+        Check ("differential_{0}_max{1}" -f $name,$max) ($null -eq $diff) ([pscustomobject]@{difference=$diff;matched=$expected.matched;returned=$expected.returned;invalidLines=$expected.invalidLines;newMatched=$actual.matched;newReturned=$actual.returned;newInvalidLines=$actual.invalidLines})
+    }
+}
+$edgeOracle=Read-OracleHistory $days $observedAt $cutoff 2000
+Check 'fixture_exercises_invalid_and_valid' ($edgeOracle.invalidLines -ge 30 -and $edgeOracle.matched -ge 8 -and $edgeOracle.truncated -eq $false) ([pscustomobject]@{matched=$edgeOracle.matched;invalidLines=$edgeOracle.invalidLines;acceptedTimestamps=@($edgeOracle.samples|ForEach-Object {[string]$_.timestamp})})
+Check 'fixture_has_exact_limit_line' ($edge.Length -eq 65536)
+Check 'oracle_keeps_string_timestamps' (@($edgeOracle.samples|Where-Object {$_.timestamp -isnot [string]}).Count -eq 0)
+
+$badUtf8=[pscustomobject]@{BaseName='20261208';Bytes=[byte[]]@(0x7B,0xFF,0x7D,0x0A)}
+$oldFailed=$false;$newFailed=$false
+try{$null=Read-OracleHistory @($badUtf8) $observedAt $cutoff 360}catch{$oldFailed=$true}
+try{$null=Read-NewHistory @($badUtf8) $observedAt $cutoff 360}catch{$newFailed=$true}
+Check 'invalid_utf8_fails_closed_in_both' ($oldFailed -and $newFailed)
+
+$results.ToArray()|ConvertTo-Json -Depth 4|Set-Content (Join-Path $base 'results.json') -Encoding utf8
+$results.ToArray()|Select-Object test,pass|ConvertTo-Json -Compress
+if(@($results|Where-Object {-not $_.pass}).Count){exit 1}
+exit 0
