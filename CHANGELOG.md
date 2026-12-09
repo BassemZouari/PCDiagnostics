@@ -7,6 +7,7 @@
 - License the project under MIT and document verified third-party licenses. Release artifacts contain only project-authored files.
 - Run the Windows qualification workflow on pushes to main and pull requests, with actions pinned to commit SHAs and read-only credentials.
 - Rewrite README and SECURITY.md for public use, including private vulnerability reporting.
+- Known issue: managed history queries over many days of collector history can exceed the 45-second provider deadline (existing behavior). Use shorter windows.
 
 ## 0.3.0-rc.6 - stable managed production candidate
 - Add the fixed stable production root and isolated task identities, with legacy task and collector exclusion.

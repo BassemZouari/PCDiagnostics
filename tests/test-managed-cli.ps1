@@ -1,5 +1,7 @@
 # Ordinary-user integration: read a selected, already qualified store without mutations.
-param([Parameter(Mandatory)][string]$ManagedRoot,[switch]$ExpectLive,[string]$ExpectedDigest)
+# -HistoryMinutes bounds history reads on stores with many days of history (provider deadline).
+# -LegacyStopped: after production cutover the legacy collector is disabled, so its route is stale.
+param([Parameter(Mandatory)][string]$ManagedRoot,[switch]$ExpectLive,[string]$ExpectedDigest,[ValidateRange(1,10080)][int]$HistoryMinutes=10080,[switch]$LegacyStopped)
 $ErrorActionPreference='Stop'
 $repo=Split-Path $PSScriptRoot
 $cli=Join-Path $repo 'artifacts/cli/pcdiag.ps1'
@@ -15,7 +17,7 @@ function Check([string]$Name,[bool]$Pass){
     if(-not $Pass){Write-Host ('FAIL '+$Name)}
 }
 function Report([string]$Mode,[string]$Target,[int]$Max=2000){
-    $raw=& $cli $Mode -ManagedRoot $Target -Minutes 10080 -MaxSamples $Max
+    $raw=& $cli $Mode -ManagedRoot $Target -Minutes $HistoryMinutes -MaxSamples $Max
     $code=$LASTEXITCODE
     $valid=$raw|Test-Json -SchemaFile $schema -ErrorAction Stop
     [pscustomobject]@{code=$code;valid=$valid;data=($raw|ConvertFrom-Json -DateKind String)}
@@ -47,7 +49,8 @@ $r=Report sensors (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'PCD
 Check 'legacy_root_rejected_as_managed_target' ($r.valid -and $r.code -eq 1 -and $r.data.sections.hardware.state -eq 'error' -and -not $r.data.sections.hardware.data)
 $raw=& $cli sensors
 $code=$LASTEXITCODE;$legacy=$raw|ConvertFrom-Json -DateKind String
-Check 'default_legacy_route_unchanged' ($code -in 0,2 -and $legacy.sections.hardware.data.fresh -and $legacy.sections.hardware.data.source -eq 'protected LibreHardwareMonitor/PawnIO collector' -and -not $legacy.sections.hardware.data.deploymentGeneration)
+$legacyFreshAsExpected=if($LegacyStopped){$legacy.sections.hardware.state -eq 'stale' -and -not $legacy.sections.hardware.data.fresh}else{[bool]$legacy.sections.hardware.data.fresh}
+Check 'default_legacy_route_unchanged' ($code -in 0,2 -and $legacyFreshAsExpected -and $legacy.sections.hardware.data.source -eq 'protected LibreHardwareMonitor/PawnIO collector' -and -not $legacy.sections.hardware.data.deploymentGeneration)
 $bad=& (Join-Path $PSHOME 'pwsh.exe') -NoProfile -NonInteractive -File $cli -Mode sensors -ManagedRoot ' ' 2>&1
 Check 'explicit_blank_managed_target_rejected' ($LASTEXITCODE -ne 0)
 $checks.ToArray()|ConvertTo-Json -Compress
