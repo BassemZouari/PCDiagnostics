@@ -1,5 +1,7 @@
 # Ordinary-user differential test of managed history parsing; no protected store or ACLs needed.
 # The oracle is the 0.3.0 per-line loop, copied verbatim apart from taking bytes from fixtures.
+# The reader is compared with the same loop after the 0.3.1 identity check replaces the 0.3.0 one;
+# the lines that only 0.3.0 accepts are checked separately.
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 $base=Join-Path $root 'artifacts/history-reader-tests'
@@ -37,6 +39,20 @@ function Read-OracleHistory([object[]]$files,[DateTimeOffset]$observedAt,[DateTi
     }
     [pscustomobject]@{matched=$matched;returned=$queue.Count;invalidLines=$invalid;truncated=($matched -gt $queue.Count);samples=$queue.ToArray()}
 }
+
+$oldCheck='if($row -isnot [pscustomobject] -or -not $row.timestamp -or $row.processId -le 0 -or $row.sequence -le 0){throw ''Invalid managed history identity''}'
+$newCheck='if($row -isnot [Management.Automation.PSCustomObject] -or $row.timestamp -isnot [string] -or -not $row.timestamp -or ($row.processId -isnot [long] -and $row.processId -isnot [int]) -or $row.processId -le 0 -or ($row.sequence -isnot [long] -and $row.sequence -isnot [int]) -or $row.sequence -le 0 -or $row.deploymentDigest -isnot [string]){throw ''Invalid managed history identity''}'
+function Get-FunctionText([string]$Path,[string]$Name){
+    $tokens=$null;$errors=$null
+    $ast=[System.Management.Automation.Language.Parser]::ParseFile($Path,[ref]$tokens,[ref]$errors)
+    $found=@($ast.EndBlock.Statements|Where-Object {$_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq $Name})
+    if($errors.Count -or $found.Count -ne 1){throw ('Expected one function '+$Name)}
+    $found[0].Extent.Text
+}
+$oracleText=Get-FunctionText $PSCommandPath 'Read-OracleHistory'
+if(([regex]::Matches($oracleText,[regex]::Escape($oldCheck))).Count -ne 1){throw 'Oracle identity check changed'}
+. ([scriptblock]::Create($oracleText.Replace('function Read-OracleHistory','function Read-HardenedOracle').Replace($oldCheck,$newCheck)))
+if(([regex]::Matches((Get-FunctionText (Join-Path $root 'src/cli/providers/hardware.ps1') 'Select-ManagedHistory'),[regex]::Escape($newCheck))).Count -ne 1){throw 'Reader identity check differs from the hardened oracle'}
 
 function Read-NewHistory([object[]]$files,[DateTimeOffset]$observedAt,[DateTimeOffset]$cutoff,[int]$MaxSamples,[int]$ChunkChars=1048576) {
     $v=Select-ManagedHistory $files {param($f) ,$f.Bytes} $observedAt $cutoff $MaxSamples $ChunkChars
@@ -153,7 +169,7 @@ $mixed=[pscustomobject]@{BaseName='20261208';Bytes=[Text.UTF8Encoding]::new($fal
 $fixtures=[ordered]@{edge=$days;bom=@($bomDay);endings=@($endings);mixed=@($mixed);bulk=$bulk;none=@()}
 foreach($name in $fixtures.Keys){
     foreach($max in 1,3,360,2000){
-        $expected=Read-OracleHistory $fixtures[$name] $observedAt $cutoff $max
+        $expected=Read-HardenedOracle $fixtures[$name] $observedAt $cutoff $max
         $actual=Read-NewHistory $fixtures[$name] $observedAt $cutoff $max
         $diff=Compare-History $expected $actual
         Check ("differential_{0}_max{1}" -f $name,$max) ($null -eq $diff) ([pscustomobject]@{difference=$diff;matched=$expected.matched;returned=$expected.returned;invalidLines=$expected.invalidLines;newMatched=$actual.matched;newReturned=$actual.returned;newInvalidLines=$actual.invalidLines})
@@ -161,7 +177,7 @@ foreach($name in $fixtures.Keys){
 }
 # Chunk boundaries: the reader splits at most ChunkChars characters at a time (1 MiB in production).
 foreach($name in 'edge','endings','mixed','bulk'){
-    $expected=Read-OracleHistory $fixtures[$name] $observedAt $cutoff 2000
+    $expected=Read-HardenedOracle $fixtures[$name] $observedAt $cutoff 2000
     foreach($chunk in 1,2,3,5,64,4096){
         $actual=Read-NewHistory $fixtures[$name] $observedAt $cutoff 2000 $chunk
         $diff=Compare-History $expected $actual
@@ -170,6 +186,29 @@ foreach($name in 'edge','endings','mixed','bulk'){
 }
 $mixedOracle=Read-OracleHistory @($mixed) $observedAt $cutoff 2000
 Check 'fixture_mixed_breaks_counted' ($mixedOracle.matched -eq 5 -and $mixedOracle.invalidLines -eq 7) ([pscustomobject]@{matched=$mixedOracle.matched;invalidLines=$mixedOracle.invalidLines})
+# Identities that 0.3.0 accepted but the collector never writes; 0.3.1 counts them as invalid lines.
+$weakLines=@(
+    ('['+(Row '2026-12-08T17:00:00+00:00')+']'),
+    ((Row '2026-12-08T17:00:01+00:00').Replace('"processId":4242','"processId":"abc"')),
+    ((Row '2026-12-08T17:00:02+00:00').Replace('"processId":4242','"processId":[1]')),
+    ((Row '2026-12-08T17:00:03+00:00').Replace('"processId":4242','"processId":true')),
+    ((Row '2026-12-08T17:00:04+00:00').Replace('"processId":4242','"processId":4242.5')),
+    ((Row '2026-12-08T17:00:05+00:00').Replace('"processId":4242','"processId":99999999999999999999')),
+    ((Row '2026-12-08T17:00:06+00:00').Replace('"sequence":','"sequence":"7","x":')),
+    ((Row '2026-12-08T17:00:07+00:00').Replace('"sequence":','"sequence":2.0,"x":')),
+    ((Row '2026-12-08T17:00:08+00:00').Replace('"deploymentDigest":"'+$digest+'"','"deploymentDigest":["'+$digest+'"]'))
+)
+$weak=Day '20261208' (@((Row '2026-12-08T16:59:59+00:00'))+$weakLines)
+$weakOld=Read-OracleHistory @($weak) $observedAt $cutoff 2000
+$weakNew=Read-NewHistory @($weak) $observedAt $cutoff 2000
+Check 'hardening_rejects_loose_identities' ($weakOld.matched -eq $weakLines.Count+1 -and $weakOld.invalidLines -eq 0 -and $weakNew.matched -eq 1 -and $weakNew.invalidLines -eq $weakLines.Count -and $weakNew.samples[0].timestamp -ceq '2026-12-08T16:59:59+00:00') ([pscustomobject]@{oldMatched=$weakOld.matched;oldInvalid=$weakOld.invalidLines;newMatched=$weakNew.matched;newInvalid=$weakNew.invalidLines})
+$edgeHardened=Read-HardenedOracle $days $observedAt $cutoff 2000
+$edgeOld=Read-OracleHistory $days $observedAt $cutoff 2000
+# The edge fixture has four such lines (array root, processId "abc", [1] and true).
+Check 'hardening_changes_only_loose_identities_in_edge' ($edgeOld.matched-$edgeHardened.matched -eq 4 -and $edgeHardened.invalidLines-$edgeOld.invalidLines -eq 4) ([pscustomobject]@{oldMatched=$edgeOld.matched;newMatched=$edgeHardened.matched})
+$canonical=Day '20261208' @((Row '2026-12-08T18:00:00+00:00'),(Row '2026-12-08T18:00:01+00:00'),(Row '2026-12-08T18:00:02.5+00:00'))
+$canonicalOld=Read-OracleHistory @($canonical) $observedAt $cutoff 2000
+Check 'hardening_keeps_collector_records' ($null -eq (Compare-History $canonicalOld (Read-NewHistory @($canonical) $observedAt $cutoff 2000)) -and $canonicalOld.matched -eq 3)
 $edgeOracle=Read-OracleHistory $days $observedAt $cutoff 2000
 Check 'fixture_exercises_invalid_and_valid' ($edgeOracle.invalidLines -ge 30 -and $edgeOracle.matched -ge 8 -and $edgeOracle.truncated -eq $false) ([pscustomobject]@{matched=$edgeOracle.matched;invalidLines=$edgeOracle.invalidLines;acceptedTimestamps=@($edgeOracle.samples|ForEach-Object {[string]$_.timestamp})})
 Check 'fixture_has_exact_limit_line' ($edge.Length -eq 65536)

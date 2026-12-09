@@ -79,7 +79,8 @@ function Read-ManagedHistory([string]$Root,[string]$ReaderSid) {
 
 # Validate committed history day files in name order and return the last $MaxSamples matching rows.
 # Pure apart from $ReadBytes, so it is tested without a protected store. Per-line validation is the
-# 0.3.0 contract. $Days: objects with a BaseName (yyyyMMdd). $ReadBytes: returns that day's bytes.
+# 0.3.0 contract, except that 0.3.1 requires an object root, string timestamp and digest, and integer
+# processId and sequence, as the collector writes them. $Days: objects with a BaseName (yyyyMMdd). $ReadBytes: returns that day's bytes.
 # $ChunkChars bounds how much text is split into lines at once; tests use small values.
 function Select-ManagedHistory([object[]]$Days,[scriptblock]$ReadBytes,[DateTimeOffset]$ObservedAt,[DateTimeOffset]$Cutoff,[int]$MaxSamples,[ValidateRange(1,16777216)][int]$ChunkChars=1048576) {
     $queue=[Collections.Generic.Queue[object]]::new();$invalid=0;$matched=0
@@ -113,7 +114,7 @@ function Select-ManagedHistory([object[]]$Days,[scriptblock]$ReadBytes,[DateTime
                 try{
                     if($line.Length -gt 65536){throw 'History record exceeds limit'}
                     $row=ConvertFrom-Json -InputObject $line -DateKind String -NoEnumerate
-                    if($row -isnot [pscustomobject] -or -not $row.timestamp -or $row.processId -le 0 -or $row.sequence -le 0){throw 'Invalid managed history identity'}
+                    if($row -isnot [Management.Automation.PSCustomObject] -or $row.timestamp -isnot [string] -or -not $row.timestamp -or ($row.processId -isnot [long] -and $row.processId -isnot [int]) -or $row.processId -le 0 -or ($row.sequence -isnot [long] -and $row.sequence -isnot [int]) -or $row.sequence -le 0 -or $row.deploymentDigest -isnot [string]){throw 'Invalid managed history identity'}
                     Assert-Digest $row.deploymentDigest
                     $stamp=[DateTimeOffset]$row.timestamp
                     if($stamp.UtcDateTime.ToString('yyyyMMdd') -cne $day.BaseName -or $stamp -gt $ObservedAt.AddSeconds(2)){throw 'History timestamp outside committed day or observation'}
