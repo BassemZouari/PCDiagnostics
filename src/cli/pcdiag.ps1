@@ -17,7 +17,7 @@ param(
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
-$version='0.3.0'
+$version='0.3.1'
 $root='C:\Program Files\PCDiagnostics'
 $script:CliEntryPath=$PSCommandPath
 # BEGIN MODULES

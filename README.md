@@ -5,7 +5,7 @@
 
 Read-only Windows workstation diagnostics that scripts and AI agents can call. You run one PowerShell command as an ordinary user and get one JSON report, validated against a schema. It covers the operating system, processes, storage, network, event logs, NVIDIA GPUs and NVMe health. An optional privileged collector adds hardware sensor readings (temperatures, clocks, power) and sensor history.
 
-> **Status: v0.3.0, pre-1.0.** Qualified on one Windows 11 x64 reference workstation, including a long-running production deployment and an observed reboot. Other hardware is untested. The standalone CLI is ready to use. The collector has **no installer**: it is source code plus reference deployment tooling for experienced administrators. See [Limitations](#limitations).
+> **Status: v0.3.1, pre-1.0.** Qualified on one Windows 11 x64 reference workstation, including a long-running production deployment and an observed reboot. Other hardware is untested. The standalone CLI is ready to use. The collector has **no installer**: it is source code plus reference deployment tooling for experienced administrators. See [Limitations](#limitations).
 
 ## What it does
 
@@ -93,7 +93,7 @@ pwsh -NoProfile -File scripts/test-collector.ps1       # collector journal, file
 - Fan readings, direct Intel throttle flags and complete NVMe error-log retrieval are not qualified. Windows may deny storage reliability counters to ordinary users.
 - Process working-set sums can count shared pages more than once.
 - Performance-counter paths are in English, so the `os` and `limits` providers may fail on localized Windows. Constrained Language Mode blocks the `Add-Type` interop that job containment needs. Both are untested.
-- A `history` query over several full days of collector history is slow. On the reference workstation, 7 days took about 20 s of the 45-second provider deadline (0.3.1 source, about 30 s in 0.3.0). A busier machine or a larger store can still exceed it. Query a shorter window (for example `-Minutes 60`) when you can.
+- A `history` query over several full days of collector history is slow. On the reference workstation, 7 days took about 20 s of the 45-second provider deadline (about 30 s in 0.3.0). A busier machine or a larger store can still exceed it. Returning many samples is also slow: 7 days with `-MaxSamples 2000` exceeded the deadline. Query a shorter window (for example `-Minutes 60`) or keep the default `-MaxSamples 360` when you can. The history provider has no memory limit: records near the 65,536-character line limit with thousands of fields can take about 2 GiB for 2,000 retained samples, as in 0.3.0. The collector writes records of about 2 KB.
 - In the reference deployment, a recovery supervisor restarts the collector after a reboot or process exit. A collector that hangs while still running is not restarted. Sleep/wake and multi-day overhead have not been measured systematically.
 - Supply-chain provenance comes from pinned digests and reproducible local builds. Releases are not code-signed and have no build attestations yet.
 

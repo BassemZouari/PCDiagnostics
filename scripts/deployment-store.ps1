@@ -120,7 +120,7 @@ function Add-DeploymentPayload([string]$Root,[string]$ReaderSid,[string]$Archive
     if([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -cne $Digest){throw 'Archive SHA256 mismatch'}
     if(Test-Path -LiteralPath $target){
         $existing=Assert-InstalledPayload $Root $ReaderSid $Digest
-        if((Test-ProductionRoot $Root) -and $existing.packageVersion -cnotin '0.3.0-rc.6','0.3.0'){throw 'Package lacks stable production-root support'}
+        if((Test-ProductionRoot $Root) -and $existing.packageVersion -cnotin '0.3.0-rc.6','0.3.0','0.3.1'){throw 'Package lacks stable production-root support'}
         return $existing
     }
     $stage=Join-Path $Root ('payloads/.stage-'+[guid]::NewGuid().ToString('N'))
@@ -130,7 +130,7 @@ function Add-DeploymentPayload([string]$Root,[string]$ReaderSid,[string]$Archive
     $zip=Join-Path $stage 'release.zip'
     Write-DeploymentFile $zip $bytes
     $v=Get-VerifiedRelease -Archive $zip -ExpectedSha256 $Digest
-    if((Test-ProductionRoot $Root) -and $v.manifest.packageVersion -cnotin '0.3.0-rc.6','0.3.0'){throw 'Package lacks stable production-root support'}
+    if((Test-ProductionRoot $Root) -and $v.manifest.packageVersion -cnotin '0.3.0-rc.6','0.3.0','0.3.1'){throw 'Package lacks stable production-root support'}
     foreach($dir in 'collector','cli'){[IO.Directory]::CreateDirectory((Join-Path $stage $dir))|Out-Null}
     foreach($name in @('manifest.json')+$script:ReleaseFiles){Write-DeploymentFile (Join-Path $stage $name) $v.files[$name]}
     [IO.Directory]::Move($stage,$target)

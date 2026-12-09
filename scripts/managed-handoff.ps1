@@ -2,13 +2,14 @@
 # managed-runtime, managed-reader and recovery-supervisor for production.
 function Get-ManagedCollectorVersion([string]$Root,[string]$ReaderSid,[string]$Digest) {
     $manifest=Assert-InstalledPayload $Root $ReaderSid $Digest
-    if((Test-ProductionRoot $Root) -and $manifest.packageVersion -cnotin '0.3.0-rc.6','0.3.0'){throw 'Package lacks stable production-root support'}
+    if((Test-ProductionRoot $Root) -and $manifest.packageVersion -cnotin '0.3.0-rc.6','0.3.0','0.3.1'){throw 'Package lacks stable production-root support'}
     switch($manifest.packageVersion){
         '0.3.0-rc.3' { '0.2.0-dev.3' }
         '0.3.0-rc.4' { '0.2.0-dev.4' }
         '0.3.0-rc.5' { '0.2.0-dev.4' }
         '0.3.0-rc.6' { '0.2.0-dev.5' }
         '0.3.0' { '0.2.0-dev.5' }
+        '0.3.1' { '0.2.0-dev.5' }
         default { throw 'Package does not support managed handoff' }
     }
 }

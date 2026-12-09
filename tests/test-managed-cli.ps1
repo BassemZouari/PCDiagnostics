@@ -28,7 +28,7 @@ $names=@($ast.FindAll({param($n) $n -is [System.Management.Automation.Language.F
 Check 'only_read_only_contract_is_bundled' ($errors.Count -eq 0 -and $names -contains 'Get-ManagedRead' -and @($names|Where-Object {$_ -in 'New-DeploymentRoot','Invoke-DeploymentTransaction','Register-ProtectedQualificationTask','Invoke-ManagedHandoff','Install-ProtectedRecoverySupervisor','Remove-VerifiedInactivePayload'}).Count -eq 0)
 $r=Report history $ManagedRoot
 $h=$r.data.sections.history.data
-Check 'managed_history_uses_selected_store' ($r.valid -and $r.code -in 0,2 -and $r.data.version -eq '0.3.0' -and $h.source -eq 'protected managed collector history' -and $h.history.returned -gt 0 -and $h.history.invalidLines -eq 0)
+Check 'managed_history_uses_selected_store' ($r.valid -and $r.code -in 0,2 -and $r.data.version -eq '0.3.1' -and $h.source -eq 'protected managed collector history' -and $h.history.returned -gt 0 -and $h.history.invalidLines -eq 0)
 Check 'managed_history_digest_attribution' (@($h.history.samples|Where-Object {$_.deploymentDigest -cnotmatch '^[0-9A-F]{64}$'}).Count -eq 0)
 $r=Report history $ManagedRoot 1
 $h=$r.data.sections.history.data.history
