@@ -1,59 +1,115 @@
 # PCDiagnostics
 
-Read-only, AI-accessible Windows workstation diagnostics. A fixed-function privileged .NET collector exposes hardware readings to ordinary-user PowerShell clients. Native Windows and NVIDIA providers add operating-system, process, storage and network diagnostics.
+[![Windows qualification](https://github.com/bassemzouari/PCDiagnostics/actions/workflows/qualification.yml/badge.svg)](https://github.com/bassemzouari/PCDiagnostics/actions/workflows/qualification.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Private development candidate v0.3.0-rc.4. Not a public release or general-purpose installer.** Existing machine deployment is separate from this source tree. No supported new-machine installer yet.
+Read-only Windows workstation diagnostics that scripts and AI agents can call. You run one PowerShell command as an ordinary user and get one JSON report, validated against a schema. It covers the operating system, processes, storage, network, event logs, NVIDIA GPUs and NVMe health. An optional privileged collector adds hardware sensor readings (temperatures, clocks, power) and sensor history.
 
-## Structure
-- src/collector: .NET 10 fixed-function collector and protected lower-level reader (collector v0.2.0-dev.2).
-- src/cli: modular unified PowerShell 7 CLI (v0.3.0-rc.4), with a deterministic standalone bundle.
-- schemas: versioned diagnostic-envelope, collector-snapshot and ten provider JSON contracts.
-- tests: synthetic CLI contract and schema/build tests; opt-in live qualification for the original hardware profile.
-- scripts: pinned dependency acquisition, build and test commands.
-- docs: architecture, limitations and release gates.
+> **Status: v0.3.0, pre-1.0.** Qualified on one Windows 11 x64 reference workstation, including a long-running production deployment and an observed reboot. Other hardware is untested. The standalone CLI is ready to use. The collector has **no installer**: it is source code plus reference deployment tooling for experienced administrators. See [Limitations](#limitations).
 
-## Build and test (Windows x64)
-Use PowerShell 7.5+ and the pinned .NET 10 SDK (global.json). Download upstream dependencies separately, then build. No driver installation or elevation is performed by these commands.
+## What it does
 
-    pwsh -NoProfile -File scripts/fetch-dependencies.ps1
-    pwsh -NoProfile -File scripts/build.ps1
-    pwsh -NoProfile -File scripts/test.ps1
-    pwsh -NoProfile -File scripts/test-collector.ps1
+| Mode | Providers | Needs collector |
+| --- | --- | --- |
+| `status` | hardware summary; OS counters (CPU load, memory, commit, paging, disk throughput) and OS/CPU inventory | for sensor values |
+| `cpu`, `throttling` | Windows processor performance limits, CPU sensors | for sensor values |
+| `memory` | OS memory, top processes, memory sensors | for sensor values |
+| `gpu` | `nvidia-smi` (if installed), GPU sensors | for sensor values |
+| `storage`, `smart` | volumes, physical disks, reliability counters, read-only NVMe health log pages | for drive temperatures |
+| `network` | adapters and error/discard counters | no |
+| `processes` | CPU and memory use over a short sampling interval | no |
+| `events` | grouped critical, error and warning events (provider, ID, level, time) from the System and Application logs | no |
+| `sensors`, `history` | all collector sensors, recent history | yes |
+| `diagnose` | all of the above, plus rule-based findings | partially |
 
-The dependency script verifies the official upstream archive digest. An existing archive can be supplied with -Archive. Build accepts -Dotnet with an absolute SDK executable path. The default tests are synthetic and do not require a collector, GPU or privileged access. Live tests are explicitly opt-in and assume an already-qualified original hardware deployment.
+Every report says which providers succeeded, which failed and why, and which data is stale. It never takes corrective action, raises privileges, opens a network connection or writes to the system.
 
-## Diagnostic interface
+## Requirements
 
-    pwsh -NoProfile -File src/cli/pcdiag.ps1 help
-    pwsh -NoProfile -File src/cli/pcdiag.ps1 status
-    pwsh -NoProfile -File src/cli/pcdiag.ps1 diagnose
+- Windows 10 / Server 2016 or later, x64 (Windows Job Object features from that release are required)
+- [PowerShell 7.5 or later](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
+- Optional: an NVIDIA driver with `nvidia-smi` for the GPU provider
+- Optional: the PCDiagnostics collector for hardware sensors (see [Collector](#collector-optional))
 
-Hardware modes expect the protected collector installed under C:\Program Files\PCDiagnostics. JSON exit codes: 0 all selected providers OK, 2 partial/stale, 1 no usable provider. A diagnostic warning is separate from query success. Never infer absence of hardware throttling from zero Windows limit flags.
+## Quick start
+
+Download `pcdiag.ps1` and `SHA256SUMS.txt` from the [latest release](https://github.com/bassemzouari/PCDiagnostics/releases/latest). Then check the file and unblock it:
+
+```powershell
+(Get-FileHash .\pcdiag.ps1 -Algorithm SHA256).Hash   # compare with SHA256SUMS.txt
+Unblock-File .\pcdiag.ps1                            # only after the hash matches
+pwsh -NoProfile -File .\pcdiag.ps1 help
+pwsh -NoProfile -File .\pcdiag.ps1 status
+pwsh -NoProfile -File .\pcdiag.ps1 diagnose -DeadlineSeconds 120
+```
+
+The script is not code-signed. Windows marks downloaded files, so the default `RemoteSigned` execution policy refuses to run them until you unblock the file. Verify the hash first.
+
+Common options: `-Top 1..100`, `-SampleSeconds 1..10`, `-Hours 1..168` (event window), `-Minutes` / `-MaxSamples` (history), `-HardwareType Cpu|GpuNvidia|GpuIntel|GpuAmd|Memory|Storage|Battery`, `-DeadlineSeconds 1..300` (overall report budget).
+
+## Output and exit codes
+
+The CLI writes one compact JSON document per run. It is described by [`schemas/diagnostic-v1.schema.json`](schemas/diagnostic-v1.schema.json) (JSON Schema 2020-12). The document has a `sections` object with one entry per provider (`state`: `ok`, `partial`, `stale`, `timeout` or `error`), a list of `findings` and explicit `limitations`.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | All selected providers returned current data |
+| `2` | Partial result: at least one provider failed, timed out or returned stale data |
+| `1` | No provider returned usable data, or the arguments were invalid |
+
+Without a collector, hardware sections are reported as stale or failed and the exit code is `2`. The other providers still work.
+
+Interpretation rules that the report also states: measurements are not taken at the same instant. Windows performance-limit counters are not direct Intel thermal or power throttling flags, so zero limit flags do not rule out hardware throttling. A high temperature alone does not prove throttling.
+
+## Collector (optional)
+
+`src/collector` is a small .NET 10 program built on [LibreHardwareMonitorLib](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor). It reads hardware sensors through the separately installed [PawnIO](https://github.com/namazso/PawnIO.Setup) driver, every 10 seconds. It atomically publishes `latest.json` and `status.json`, keeps bounded daily JSONL history (24 MiB per day, seven days) and records failures independently. It must run as SYSTEM from an administrator-protected directory. Ordinary users then read its output without elevation.
+
+There is deliberately no installer. A collector deployment means a privileged scheduled task plus a kernel driver. The repository documents and tests the protected-deployment design used on the reference workstation: a digest-verified package store, transactional activation and rollback, a periodic recovery supervisor and production migration. That tooling is tied to its documented paths and is not a general-purpose installer. Read [docs/architecture.md](docs/architecture.md) and [SECURITY.md](SECURITY.md) before you deploy anything privileged. Never schedule or elevate binaries from a writable checkout.
+
+## Build and test from source
+
+You need Windows x64, PowerShell 7.5+ and the exact .NET SDK pinned in [`global.json`](global.json) (10.0.404). No elevation and no driver are needed.
+
+```powershell
+pwsh -NoProfile -File scripts/fetch-dependencies.ps1   # downloads the pinned LibreHardwareMonitor archive and checks its SHA-256
+pwsh -NoProfile -File scripts/build.ps1                # collector -> artifacts/collector, standalone CLI -> artifacts/cli/pcdiag.ps1
+pwsh -NoProfile -File scripts/test.ps1                 # synthetic CLI, schema, job-containment and deadline contracts
+pwsh -NoProfile -File scripts/test-collector.ps1       # collector journal, filesystem-safety and collection-isolation tests
+```
+
+`scripts/build-cli.ps1` alone builds the standalone CLI deterministically from `src/cli` and `schemas/provider-v1.schema.json`. For development you can run the modular source directly: `pwsh -NoProfile -File src/cli/pcdiag.ps1 status`. The same suites run in [GitHub Actions](.github/workflows/qualification.yml) on every push and pull request. Live-hardware, collector-integration and privileged lifecycle tests are opt-in. They are documented next to the components they qualify.
 
 ## Safety and privacy
 
-No arbitrary privileged commands, network listener or automatic repairs. The collector and its dependencies must be protected by administrator-controlled ACLs; never schedule a binary in a writable Git checkout. Do not commit machine telemetry, task descriptors, user-specific receipts, credentials, downloaded dependencies or diagnostic logs. Build outputs and test evidence are ignored. See SECURITY.md and docs/architecture.md.
+- The CLI is read-only. It has no network listener, makes no network requests, runs no arbitrary commands and attempts no repairs.
+- Provider workers run in Windows Job Objects with kill-on-close, bounded output capture and an overall deadline. See [docs/job-containment.md](docs/job-containment.md) and [docs/deadline-and-history.md](docs/deadline-and-history.md).
+- Reports stay on your machine. They can contain process, disk, adapter and CPU names, the OS version, boot time and event-source identifiers. Review a report before you share it.
+- Never commit machine telemetry, diagnostic logs or deployment receipts. `.gitignore` excludes the usual locations.
 
-Project licensing is deliberately pending review before any public publication or redistributable package; see docs/dependencies.md.
+## Limitations
 
-The build creates artifacts/cli/pcdiag.ps1. Run the modular source for development or the generated standalone CLI for qualification. Do not copy it into the protected collector directory. The installed v0.2.0 remains separate.
+- Qualified on one reference workstation. CPU, GPU, motherboard and storage coverage depends on LibreHardwareMonitor and the drivers you have installed.
+- Fan readings, direct Intel throttle flags and complete NVMe error-log retrieval are not qualified. Windows may deny storage reliability counters to ordinary users.
+- Process working-set sums can count shared pages more than once.
+- In the reference deployment, a recovery supervisor restarts the collector after a reboot or process exit. A collector that hangs while still running is not restarted. Sleep/wake and multi-day overhead have not been measured systematically.
+- Supply-chain provenance comes from pinned digests and reproducible local builds. Releases are not code-signed and have no build attestations yet.
 
-The development CLI supports -DeadlineSeconds 1..300 for the overall contained report engine (0 derives a budget). See docs/deadline-and-history.md for guarantees and limits. Collector journal tests need the pinned SDK, no elevated hardware access. No production upgrade.
+## Documentation
 
-Collector safety and failure-isolation changes: docs/collector-hardening.md. After building, opt in to tests/test-collector-integration.ps1 to qualify ordinary-user copies; never execute the checkout elevated.
+| Topic | Document |
+| --- | --- |
+| Architecture and limitations | [docs/architecture.md](docs/architecture.md) |
+| Dependencies and licensing | [docs/dependencies.md](docs/dependencies.md) |
+| CLI runtime, containment and deadlines | [runtime-hardening](docs/runtime-hardening.md), [job-containment](docs/job-containment.md), [deadline-and-history](docs/deadline-and-history.md) |
+| Collector hardening and review | [collector-hardening](docs/collector-hardening.md), [collector-review](docs/collector-review.md) |
+| Release package and deployment lifecycle | [release-candidate](docs/release-candidate.md), [deployment-lifecycle](docs/deployment-lifecycle.md), [managed-runtime](docs/managed-runtime.md), [managed-handoff](docs/managed-handoff.md), [recovery-and-retirement](docs/recovery-and-retirement.md), [recovery-supervisor](docs/recovery-supervisor.md), [managed-cli](docs/managed-cli.md), [production-migration](docs/production-migration.md) |
+| Release gates and history | [docs/roadmap.md](docs/roadmap.md), [CHANGELOG.md](CHANGELOG.md) |
 
-For local-only release candidate packaging and verification, see docs/release-candidate.md. Do not publish or install the package before the remaining release gates pass.
+Most documents in `docs/` are engineering records written at each milestone. A statement such as "not published" or "private" describes the project at that milestone.
 
-Offline protected deployment lifecycle: docs/deployment-lifecycle.md. Qualification roots only; no live collector task or physical uninstall.
+## Security, contributions and license
 
-Managed runtime qualification: docs/managed-runtime.md. Dedicated demand-only task; not a production launcher.
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Bug reports with a sanitized report excerpt (no machine identifiers) and focused pull requests are welcome. Please run `scripts/test.ps1` and `scripts/test-collector.ps1` first.
 
-Managed handoff candidate: docs/managed-handoff.md. Qualification only; runtime acceptance remains required.
-
-Unreleased lifecycle preparation: docs/recovery-and-retirement.md. Reconciliation and selected inactive payload retirement; 32 synthetic and 25 privileged checks passed; automatic scheduling and production migration remain pending.
-
-Protected periodic recovery: docs/recovery-supervisor.md. Native periodic recovery and cleanup qualified (16/16); actual boot execution and production migration pending.
-
-RC5 managed CLI and migration boundary: docs/managed-cli.md. Default legacy route preserved; explicit protected qualification target only. Candidate is local-only, not a production installation.
-
-RC6 stable managed root and migration rehearsal: docs/production-migration.md. Native acceptance required before permanent cutover.
+PCDiagnostics is released under the [MIT License](LICENSE). Third-party components used to build the collector keep their own licenses; see [docs/dependencies.md](docs/dependencies.md).

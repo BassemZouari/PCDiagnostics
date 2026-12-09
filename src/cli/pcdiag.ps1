@@ -1,3 +1,4 @@
+#Requires -Version 7.5
 # PCDiagnostics unified CLI. Standard user only; no privileged actions or network requests.
 [CmdletBinding()]
 param(
@@ -16,7 +17,7 @@ param(
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $WarningPreference='SilentlyContinue'
-$version='0.3.0-rc.6'
+$version='0.3.0'
 $root='C:\Program Files\PCDiagnostics'
 $script:CliEntryPath=$PSCommandPath
 # BEGIN MODULES

@@ -1,18 +1,35 @@
-name: Windows baseline qualification
-# Manual only until hosted CI usage and runner budget are approved.
+name: Windows qualification
+
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   qualify:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
+      - name: Check PowerShell version
+        shell: pwsh
+        run: |
+          $PSVersionTable.PSVersion.ToString()
+          if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'PowerShell 7.5 or later is required' }
       - name: Fetch pinned dependencies
         shell: pwsh
         run: ./scripts/fetch-dependencies.ps1
@@ -22,7 +39,9 @@ jobs:
       - name: Synthetic contracts
         shell: pwsh
         run: ./scripts/test.ps1
-
       - name: Collector history and safety contracts
         shell: pwsh
         run: ./scripts/test-collector.ps1
+      - name: Standalone CLI digest
+        shell: pwsh
+        run: (Get-FileHash artifacts/cli/pcdiag.ps1 -Algorithm SHA256).Hash
