@@ -80,8 +80,10 @@ function Read-ManagedHistory([string]$Root,[string]$ReaderSid) {
 # Validate committed history day files in name order and return the last $MaxSamples matching rows.
 # Pure apart from $ReadBytes, so it is tested without a protected store. Per-line validation is the
 # 0.3.0 contract. $Days: objects with a BaseName (yyyyMMdd). $ReadBytes: returns that day's bytes.
-function Select-ManagedHistory([object[]]$Days,[scriptblock]$ReadBytes,[DateTimeOffset]$ObservedAt,[DateTimeOffset]$Cutoff,[int]$MaxSamples) {
+# $ChunkChars bounds how much text is split into lines at once; tests use small values.
+function Select-ManagedHistory([object[]]$Days,[scriptblock]$ReadBytes,[DateTimeOffset]$ObservedAt,[DateTimeOffset]$Cutoff,[int]$MaxSamples,[ValidateRange(1,16777216)][int]$ChunkChars=1048576) {
     $queue=[Collections.Generic.Queue[object]]::new();$invalid=0;$matched=0
+    $separators=[string[]]@("`r`n","`r","`n");$breaks=[char[]]@([char]13,[char]10)
     foreach($day in $Days){
         $bytes=& $ReadBytes $day
         if($bytes.Length -eq 0){continue}
@@ -90,22 +92,36 @@ function Select-ManagedHistory([object[]]$Days,[scriptblock]$ReadBytes,[DateTime
         if($last -lt 0){continue}
         $text=[Text.UTF8Encoding]::new($false,$true).GetString($bytes,0,$last+1)
         $bytes=$null
-        # The same lines as StringReader.ReadLine (CRLF, CR or LF). The text ends with LF, so drop the empty
-        # last element. A PowerShell ReadLine loop cost about 1.5 s per 13 MiB day file.
-        $lines=$text.Split([string[]]@("`r`n","`r","`n"),[StringSplitOptions]::None)
-        [Array]::Resize([ref]$lines,$lines.Length-1)
-        $text=$null
-        foreach($line in $lines){
-            try{
-                if($line.Length -gt 65536){throw 'History record exceeds limit'}
-                $row=ConvertFrom-Json -InputObject $line -DateKind String -NoEnumerate
-                if($row -isnot [pscustomobject] -or -not $row.timestamp -or $row.processId -le 0 -or $row.sequence -le 0){throw 'Invalid managed history identity'}
-                Assert-Digest $row.deploymentDigest
-                $stamp=[DateTimeOffset]$row.timestamp
-                if($stamp.UtcDateTime.ToString('yyyyMMdd') -cne $day.BaseName -or $stamp -gt $ObservedAt.AddSeconds(2)){throw 'History timestamp outside committed day or observation'}
-            }catch{$invalid++;continue}
-            if($stamp -ge $Cutoff){$matched++;$queue.Enqueue($row);if($queue.Count -gt $MaxSamples){[void]$queue.Dequeue()}}
+        # The same lines as StringReader.ReadLine (CRLF, CR or LF), which cost about 1.5 s per 13 MiB day
+        # file in a PowerShell loop. Split one chunk at a time so that memory follows the chunk size, not
+        # the number of lines: one split of a 24 MiB file of empty lines allocated about 900 MB.
+        # Each chunk ends just after a line break (never between CR and LF); the text ends with LF.
+        $at=0
+        while($at -lt $text.Length){
+            $end=[Math]::Min($at+$ChunkChars,$text.Length)
+            if($end -lt $text.Length){
+                $cut=$text.LastIndexOfAny($breaks,$end-1,$end-$at)
+                if($cut -lt 0){$cut=$text.IndexOfAny($breaks,$end)}
+                if($text[$cut] -eq [char]13 -and $text[$cut+1] -eq [char]10){$cut++}
+                $end=$cut+1
+            }
+            $lines=$text.Substring($at,$end-$at).Split($separators,[StringSplitOptions]::None)
+            # The chunk ends with a line break, so the last element is empty.
+            [Array]::Resize([ref]$lines,$lines.Length-1)
+            $at=$end
+            foreach($line in $lines){
+                try{
+                    if($line.Length -gt 65536){throw 'History record exceeds limit'}
+                    $row=ConvertFrom-Json -InputObject $line -DateKind String -NoEnumerate
+                    if($row -isnot [pscustomobject] -or -not $row.timestamp -or $row.processId -le 0 -or $row.sequence -le 0){throw 'Invalid managed history identity'}
+                    Assert-Digest $row.deploymentDigest
+                    $stamp=[DateTimeOffset]$row.timestamp
+                    if($stamp.UtcDateTime.ToString('yyyyMMdd') -cne $day.BaseName -or $stamp -gt $ObservedAt.AddSeconds(2)){throw 'History timestamp outside committed day or observation'}
+                }catch{$invalid++;continue}
+                if($stamp -ge $Cutoff){$matched++;$queue.Enqueue($row);if($queue.Count -gt $MaxSamples){[void]$queue.Dequeue()}}
+            }
         }
+        $text=$null
     }
     [pscustomobject]@{invalid=$invalid;matched=$matched;samples=$queue.ToArray()}
 }

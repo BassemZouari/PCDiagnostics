@@ -38,8 +38,8 @@ function Read-OracleHistory([object[]]$files,[DateTimeOffset]$observedAt,[DateTi
     [pscustomobject]@{matched=$matched;returned=$queue.Count;invalidLines=$invalid;truncated=($matched -gt $queue.Count);samples=$queue.ToArray()}
 }
 
-function Read-NewHistory([object[]]$files,[DateTimeOffset]$observedAt,[DateTimeOffset]$cutoff,[int]$MaxSamples) {
-    $v=Select-ManagedHistory $files {param($f) ,$f.Bytes} $observedAt $cutoff $MaxSamples
+function Read-NewHistory([object[]]$files,[DateTimeOffset]$observedAt,[DateTimeOffset]$cutoff,[int]$MaxSamples,[int]$ChunkChars=1048576) {
+    $v=Select-ManagedHistory $files {param($f) ,$f.Bytes} $observedAt $cutoff $MaxSamples $ChunkChars
     $samples=$v.samples
     [pscustomobject]@{matched=$v.matched;returned=$samples.Count;invalidLines=$v.invalid;truncated=($v.matched -gt $samples.Count);samples=$samples}
 }
@@ -146,7 +146,11 @@ for($i=0;$i -lt 1500;$i++){
 }
 $bulk=@((Day '20261208' $bulkLines.ToArray()),(Day '20261209' @($bulkLines[0].Replace('2026-12-08','2026-12-09'))))
 
-$fixtures=[ordered]@{edge=$days;bom=@($bomDay);endings=@($endings);bulk=$bulk;none=@()}
+# Line breaks of every kind next to each other, so that small chunks end at each position.
+$lf=[string][char]10
+$mixedText=(Row '2026-12-08T16:00:00+00:00')+$cr+$lf+(Row '2026-12-08T16:00:01+00:00')+$cr+(Row '2026-12-08T16:00:02+00:00')+$lf+$cr+$lf+$cr+$cr+$lf+$lf+(Row '2026-12-08T16:00:03+00:00')+$cr+$cr+$cr+(Row '2026-12-08T16:00:04+00:00')+$lf+$lf
+$mixed=[pscustomobject]@{BaseName='20261208';Bytes=[Text.UTF8Encoding]::new($false).GetBytes($mixedText)}
+$fixtures=[ordered]@{edge=$days;bom=@($bomDay);endings=@($endings);mixed=@($mixed);bulk=$bulk;none=@()}
 foreach($name in $fixtures.Keys){
     foreach($max in 1,3,360,2000){
         $expected=Read-OracleHistory $fixtures[$name] $observedAt $cutoff $max
@@ -155,6 +159,17 @@ foreach($name in $fixtures.Keys){
         Check ("differential_{0}_max{1}" -f $name,$max) ($null -eq $diff) ([pscustomobject]@{difference=$diff;matched=$expected.matched;returned=$expected.returned;invalidLines=$expected.invalidLines;newMatched=$actual.matched;newReturned=$actual.returned;newInvalidLines=$actual.invalidLines})
     }
 }
+# Chunk boundaries: the reader splits at most ChunkChars characters at a time (1 MiB in production).
+foreach($name in 'edge','endings','mixed','bulk'){
+    $expected=Read-OracleHistory $fixtures[$name] $observedAt $cutoff 2000
+    foreach($chunk in 1,2,3,5,64,4096){
+        $actual=Read-NewHistory $fixtures[$name] $observedAt $cutoff 2000 $chunk
+        $diff=Compare-History $expected $actual
+        Check ("chunked_{0}_chars{1}" -f $name,$chunk) ($null -eq $diff) ([pscustomobject]@{difference=$diff;matched=$expected.matched;invalidLines=$expected.invalidLines;newMatched=$actual.matched;newInvalidLines=$actual.invalidLines})
+    }
+}
+$mixedOracle=Read-OracleHistory @($mixed) $observedAt $cutoff 2000
+Check 'fixture_mixed_breaks_counted' ($mixedOracle.matched -eq 5 -and $mixedOracle.invalidLines -eq 7) ([pscustomobject]@{matched=$mixedOracle.matched;invalidLines=$mixedOracle.invalidLines})
 $edgeOracle=Read-OracleHistory $days $observedAt $cutoff 2000
 Check 'fixture_exercises_invalid_and_valid' ($edgeOracle.invalidLines -ge 30 -and $edgeOracle.matched -ge 8 -and $edgeOracle.truncated -eq $false) ([pscustomobject]@{matched=$edgeOracle.matched;invalidLines=$edgeOracle.invalidLines;acceptedTimestamps=@($edgeOracle.samples|ForEach-Object {[string]$_.timestamp})})
 Check 'fixture_has_exact_limit_line' ($edge.Length -eq 65536)
