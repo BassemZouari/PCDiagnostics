@@ -5,7 +5,7 @@
 - Accept 0.3.0 packages wherever 0.3.0-rc.6 packages were accepted (package contract, stable production root, managed handoff). Existing 0.3.0-rc.6 deployments are unaffected.
 - Qualify the reboot gate: after a normal Windows restart, a read-only ordinary-user observation found automatic post-boot recovery, unchanged deployment identities, one session-zero collector and fresh telemetry.
 - License the project under MIT and document verified third-party licenses. Release artifacts contain only project-authored files.
-- Run the Windows qualification workflow on every push and pull request, with actions pinned to commit SHAs and read-only credentials.
+- Run the Windows qualification workflow on pushes to main and pull requests, with actions pinned to commit SHAs and read-only credentials.
 - Rewrite README and SECURITY.md for public use, including private vulnerability reporting.
 
 ## 0.3.0-rc.6 - stable managed production candidate

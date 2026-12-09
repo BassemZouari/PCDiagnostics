@@ -20,13 +20,13 @@ Read-only Windows workstation diagnostics that scripts and AI agents can call. Y
 | `processes` | CPU and memory use over a short sampling interval | no |
 | `events` | grouped critical, error and warning events (provider, ID, level, time) from the System and Application logs | no |
 | `sensors`, `history` | all collector sensors, recent history | yes |
-| `diagnose` | all of the above, plus rule-based findings | partially |
+| `diagnose` | all of the above except `history`, plus rule-based findings | partially |
 
 Every report says which providers succeeded, which failed and why, and which data is stale. It never takes corrective action, raises privileges, opens a network connection or writes to the system.
 
 ## Requirements
 
-- Windows 10 / Server 2016 or later, x64 (Windows Job Object features from that release are required)
+- Windows x64. Qualified on Windows 11; Windows 10 / Server 2016 or later is required for the Job Object features used, but untested
 - [PowerShell 7.5 or later](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
 - Optional: an NVIDIA driver with `nvidia-smi` for the GPU provider
 - Optional: the PCDiagnostics collector for hardware sensors (see [Collector](#collector-optional))
@@ -57,7 +57,7 @@ The CLI writes one compact JSON document per run. It is described by [`schemas/d
 | `2` | Partial result: at least one provider failed, timed out or returned stale data |
 | `1` | No provider returned usable data, or the arguments were invalid |
 
-Without a collector, hardware sections are reported as stale or failed and the exit code is `2`. The other providers still work.
+Without a collector, the hardware section fails or is stale, so most modes exit `2` while the other providers still work. `sensors` and `history` exit `1`, because the collector is their only provider. The same applies to `gpu` on a machine that has neither an NVIDIA GPU nor a collector.
 
 Interpretation rules that the report also states: measurements are not taken at the same instant. Windows performance-limit counters are not direct Intel thermal or power throttling flags, so zero limit flags do not rule out hardware throttling. A high temperature alone does not prove throttling.
 
@@ -78,13 +78,13 @@ pwsh -NoProfile -File scripts/test.ps1                 # synthetic CLI, schema, 
 pwsh -NoProfile -File scripts/test-collector.ps1       # collector journal, filesystem-safety and collection-isolation tests
 ```
 
-`scripts/build-cli.ps1` alone builds the standalone CLI deterministically from `src/cli` and `schemas/provider-v1.schema.json`. For development you can run the modular source directly: `pwsh -NoProfile -File src/cli/pcdiag.ps1 status`. The same suites run in [GitHub Actions](.github/workflows/qualification.yml) on every push and pull request. Live-hardware, collector-integration and privileged lifecycle tests are opt-in. They are documented next to the components they qualify.
+`scripts/build-cli.ps1` alone builds the standalone CLI deterministically from `src/cli` and `schemas/provider-v1.schema.json`. For development you can run the modular source directly: `pwsh -NoProfile -File src/cli/pcdiag.ps1 status`. The same suites run in [GitHub Actions](.github/workflows/qualification.yml) on pushes to `main` and on pull requests that target it. Live-hardware, collector-integration and privileged lifecycle tests are opt-in. They are documented next to the components they qualify.
 
 ## Safety and privacy
 
 - The CLI is read-only. It has no network listener, makes no network requests, runs no arbitrary commands and attempts no repairs.
 - Provider workers run in Windows Job Objects with kill-on-close, bounded output capture and an overall deadline. See [docs/job-containment.md](docs/job-containment.md) and [docs/deadline-and-history.md](docs/deadline-and-history.md).
-- Reports stay on your machine. They can contain process, disk, adapter and CPU names, the OS version, boot time and event-source identifiers. Review a report before you share it.
+- Reports stay on your machine. They can contain process names and IDs, CPU, GPU, disk and adapter names, the GPU driver version, volume letters and sizes, the OS version, boot time and event-source identifiers. Review a report before you share it.
 - Never commit machine telemetry, diagnostic logs or deployment receipts. `.gitignore` excludes the usual locations.
 
 ## Limitations
@@ -92,6 +92,8 @@ pwsh -NoProfile -File scripts/test-collector.ps1       # collector journal, file
 - Qualified on one reference workstation. CPU, GPU, motherboard and storage coverage depends on LibreHardwareMonitor and the drivers you have installed.
 - Fan readings, direct Intel throttle flags and complete NVMe error-log retrieval are not qualified. Windows may deny storage reliability counters to ordinary users.
 - Process working-set sums can count shared pages more than once.
+- Performance-counter paths are in English, so the `os` and `limits` providers may fail on localized Windows. Constrained Language Mode blocks the `Add-Type` interop that job containment needs. Both are untested.
+- A `history` query over several full days of collector history can exceed the provider deadline. Query a shorter window (for example `-Minutes 60`).
 - In the reference deployment, a recovery supervisor restarts the collector after a reboot or process exit. A collector that hangs while still running is not restarted. Sleep/wake and multi-day overhead have not been measured systematically.
 - Supply-chain provenance comes from pinned digests and reproducible local builds. Releases are not code-signed and have no build attestations yet.
 
