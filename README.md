@@ -31,6 +31,28 @@ The script is not code-signed. Windows marks downloaded files, so the default `R
 
 Common options: `-Top 1..100`, `-SampleSeconds 1..10`, `-Hours 1..168` (event window), `-Minutes` / `-MaxSamples` (history), `-HardwareType Cpu|GpuNvidia|GpuIntel|GpuAmd|Memory|Storage|Battery`, `-DeadlineSeconds 1..300` (overall report budget).
 
+## Observed diagnostic behavior
+
+<details>
+<summary>Watch how current, stale and invalid provider data are handled</summary>
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/qualification-demo-final.png">
+  <img src="docs/assets/readme/qualification-demo.gif" alt="Three observed synthetic tests: current data reports ok and exits 0, stale data reports stale and exits 2, malformed data reports error and exits 1. All three pass their schema and contract checks." width="648">
+</picture>
+
+| Synthetic case | Hardware state | Process exit |
+| --- | --- | --- |
+| Valid response at capture boundary | `ok` | 0 |
+| Stale response | `stale` | 2 |
+| Malformed response | `error` | 1 |
+
+*Selected results from the [successful hosted Windows qualification](https://github.com/bassemzouari/PCDiagnostics/actions/runs/48495803583), using the synthetic provider fixture in [tests/test-contract.ps1](tests/test-contract.ps1). Edited pacing; not a recording of live workstation telemetry.*
+
+[Static final result](docs/assets/readme/qualification-demo-final.png)
+
+</details>
+
 ## Collection model
 
 <picture>
