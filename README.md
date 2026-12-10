@@ -1,11 +1,35 @@
 # PCDiagnostics
 
-[![Windows qualification](https://github.com/bassemzouari/PCDiagnostics/actions/workflows/qualification.yml/badge.svg)](https://github.com/bassemzouari/PCDiagnostics/actions/workflows/qualification.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Windows qualification](https://github.com/bassemzouari/PCDiagnostics/actions/workflows/qualification.yml/badge.svg)](https://github.com/bassemzouari/PCDiagnostics/actions/workflows/qualification.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Read-only Windows workstation diagnostics that scripts and AI agents can call. You run one PowerShell command as an ordinary user and get one JSON report, validated against a schema. It covers the operating system, processes, storage, network, event logs, NVIDIA GPUs and NVMe health. An optional privileged collector adds hardware sensor readings (temperatures, clocks, power) and sensor history.
 
 > **Status: v0.3.1, pre-1.0.** Qualified on one Windows 11 x64 reference workstation, including a long-running production deployment and an observed reboot. Other hardware is untested. The standalone CLI is ready to use. The collector has **no installer**: it is source code plus reference deployment tooling for experienced administrators. See [Limitations](#limitations).
+
+[Download v0.3.1](https://github.com/bassemzouari/PCDiagnostics/releases/tag/v0.3.1) · [Quick start](#quick-start) · [Report schema](schemas/diagnostic-v1.schema.json)
+
+## Requirements
+
+- Windows x64. Qualified on Windows 11; Windows 10 / Server 2016 or later is required for the Job Object features used, but untested
+- [PowerShell 7.5 or later](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
+- Optional: an NVIDIA driver with `nvidia-smi` for the GPU provider
+- Optional: the PCDiagnostics collector for hardware sensors (see [Collector](#collector-optional))
+
+## Quick start
+
+Download `pcdiag.ps1` and `SHA256SUMS.txt` from the [v0.3.1 release](https://github.com/bassemzouari/PCDiagnostics/releases/tag/v0.3.1). Then check the file and unblock it:
+
+```powershell
+(Get-FileHash .\pcdiag.ps1 -Algorithm SHA256).Hash   # compare with SHA256SUMS.txt
+Unblock-File .\pcdiag.ps1                            # only after the hash matches
+pwsh -NoProfile -File .\pcdiag.ps1 help
+pwsh -NoProfile -File .\pcdiag.ps1 status
+pwsh -NoProfile -File .\pcdiag.ps1 diagnose -DeadlineSeconds 120
+```
+
+The script is not code-signed. Windows marks downloaded files, so the default `RemoteSigned` execution policy refuses to run them until you unblock the file. Verify the hash first.
+
+Common options: `-Top 1..100`, `-SampleSeconds 1..10`, `-Hours 1..168` (event window), `-Minutes` / `-MaxSamples` (history), `-HardwareType Cpu|GpuNvidia|GpuIntel|GpuAmd|Memory|Storage|Battery`, `-DeadlineSeconds 1..300` (overall report budget).
 
 ## Collection model
 
@@ -32,29 +56,6 @@ The collector is optional. The ordinary-user CLI can report other providers even
 | `diagnose` | all of the above except `history`, plus rule-based findings | partially |
 
 Every report says which providers succeeded, which failed and why, and which data is stale. It never takes corrective action, raises privileges, opens a network connection or writes to the system.
-
-## Requirements
-
-- Windows x64. Qualified on Windows 11; Windows 10 / Server 2016 or later is required for the Job Object features used, but untested
-- [PowerShell 7.5 or later](https://learn.microsoft.com/powershell/scripting/install/installing-powershell-on-windows)
-- Optional: an NVIDIA driver with `nvidia-smi` for the GPU provider
-- Optional: the PCDiagnostics collector for hardware sensors (see [Collector](#collector-optional))
-
-## Quick start
-
-Download `pcdiag.ps1` and `SHA256SUMS.txt` from the [latest release](https://github.com/bassemzouari/PCDiagnostics/releases/latest). Then check the file and unblock it:
-
-```powershell
-(Get-FileHash .\pcdiag.ps1 -Algorithm SHA256).Hash   # compare with SHA256SUMS.txt
-Unblock-File .\pcdiag.ps1                            # only after the hash matches
-pwsh -NoProfile -File .\pcdiag.ps1 help
-pwsh -NoProfile -File .\pcdiag.ps1 status
-pwsh -NoProfile -File .\pcdiag.ps1 diagnose -DeadlineSeconds 120
-```
-
-The script is not code-signed. Windows marks downloaded files, so the default `RemoteSigned` execution policy refuses to run them until you unblock the file. Verify the hash first.
-
-Common options: `-Top 1..100`, `-SampleSeconds 1..10`, `-Hours 1..168` (event window), `-Minutes` / `-MaxSamples` (history), `-HardwareType Cpu|GpuNvidia|GpuIntel|GpuAmd|Memory|Storage|Battery`, `-DeadlineSeconds 1..300` (overall report budget).
 
 ## Output and exit codes
 
