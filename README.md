@@ -7,6 +7,15 @@ Read-only Windows workstation diagnostics that scripts and AI agents can call. Y
 
 > **Status: v0.3.1, pre-1.0.** Qualified on one Windows 11 x64 reference workstation, including a long-running production deployment and an observed reboot. Other hardware is untested. The standalone CLI is ready to use. The collector has **no installer**: it is source code plus reference deployment tooling for experienced administrators. See [Limitations](#limitations).
 
+## Collection model
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/overview-dark.svg">
+  <img src="docs/assets/readme/overview-light.svg" alt="An ordinary-user CLI composes bounded Windows provider results with optional sensor readings from a protected collector store. It emits one schema-described JSON report with provider states, findings and limitations. The privileged collector is separate and optional.">
+</picture>
+
+The collector is optional. The ordinary-user CLI can report other providers even if sensor data is unavailable.
+
 ## What it does
 
 | Mode | Providers | Needs collector |
